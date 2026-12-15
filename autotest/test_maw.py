@@ -25,10 +25,12 @@ Cases:
                                    matches a finite-difference derivative.
   - test_inactive_well           : an inactive well exchanges nothing and
                                    leaves the sensitivities alone.
+  - test_inactive_well_flux      : a measure of an inactive well's exchange has
+                                   no sensitivity.
   - test_inactive_connection     : a measure of an inactive connection has no
                                    sensitivity, and one of an active connection
                                    of the same well matches a finite-difference
-                                   derivative (6.9.0 development builds only).
+                                   derivative (6.9.0 and later).
   - test_two_packages            : two well packages keep their own rows.
   - test_rate_sensitivity        : the sensitivity of the measure to the rate a
                                    well is given matches a finite-difference
@@ -96,12 +98,14 @@ def _build_model(
     second_package=False,
     conductance=None,
     inactive_connection=None,
+    maw_strt=TOP,
 ):
     """An unconfined model pumped through a multi-aquifer well.
 
     The screen is only partly saturated in the upper layer, so the conductance
     of that connection follows the head. ``inactive_connection`` is the
-    zero-based connection of maw-1 made inactive.
+    zero-based connection of maw-1 made inactive, and ``maw_strt`` the starting
+    head of maw-1.
     """
     ws = pl.Path(ws)
     if ws.exists():
@@ -171,7 +175,7 @@ def _build_model(
     flopy.mf6.ModflowGwfmaw(
         gwf,
         nmawwells=1,
-        packagedata=[[0, 0.5, BOTM[-1], TOP, equation, NLAY]],
+        packagedata=[[0, 0.5, BOTM[-1], maw_strt, equation, NLAY]],
         connectiondata=connections,
         perioddata={0: period},
         pname="maw-1",
@@ -359,6 +363,19 @@ def test_inactive_well(function_tmpdir):
         _final_head(plus, observation) - _final_head(minus, observation)
     ) / (2.0 * dq)
     assert inactive["wel6_q"][WELL_CELL] == pytest.approx(finite_difference, rel=1.0e-3)
+
+
+def test_inactive_well_flux(function_tmpdir):
+    """A measure of an inactive well's exchange has no sensitivity.
+
+    The well starts inside the upper screen, where the slope of the saturation,
+    and so the Newton term an active well would have, is not zero.
+    """
+    base = _build_model(function_tmpdir / "base", status="INACTIVE", maw_strt=-6.0)
+    assert _connection_flux(base, iconn=0) == 0.0
+    off = _solve_adjoint(base, _measure_entry("maw-1"), name="off")
+    assert off["wel6_q"][WELL_CELL] == 0.0
+    assert np.all(off["k11"] == 0.0)
 
 
 @pytest.mark.skipif(

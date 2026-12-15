@@ -134,10 +134,12 @@ def forward_terms(gwf, gwf_name: str, tag: str) -> dict:
     # MODFLOW pins the saturation at one in a cell it does not convert, where
     # the conductance is the full thickness and does not follow the head
     icelltype = gwf.get_value(gwf.get_var_address("ICELLTYPE", gwf_name, "NPF"))
-    # a connection made inactive exchanges nothing and MODFLOW forms no Newton
-    # term for it; IBOUNDCONN is absent before 6.9.0, where every connection
-    # is active
-    conn_active = optional("IBOUNDCONN", 1, cond.shape[0])
+    # an inactive well or connection exchanges nothing and MODFLOW forms no
+    # Newton term for it; IBOUNDCONN is absent before 6.9.0, where every
+    # connection is active
+    conn_active = (optional("IBOUNDCONN", 1, cond.shape[0]) != 0) & (
+        status[well_of_conn] != 0
+    )
     if int(value("INEWTON")[0]) != 0:
         dsatdh = saturation_derivative(
             value("TOPSCRN"),
@@ -148,7 +150,7 @@ def forward_terms(gwf, gwf_name: str, tag: str) -> dict:
         # the same term MODFLOW forms: the slope of the conductance times the
         # head difference that drives the exchange
         dterm = np.where(
-            (icelltype[node] != 0) & (conn_active != 0),
+            (icelltype[node] != 0) & conn_active,
             dsatdh * value("SATCOND") * (hgwf - hmaw),
             0.0,
         )

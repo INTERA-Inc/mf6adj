@@ -25,6 +25,10 @@ Cases:
                                    matches a finite-difference derivative.
   - test_inactive_well           : an inactive well exchanges nothing and
                                    leaves the sensitivities alone.
+  - test_inactive_connection     : a measure of an inactive connection has no
+                                   sensitivity, and one of an active connection
+                                   of the same well matches a finite-difference
+                                   derivative (6.9.0 development builds only).
   - test_two_packages            : two well packages keep their own rows.
   - test_rate_sensitivity        : the sensitivity of the measure to the rate a
                                    well is given matches a finite-difference
@@ -42,6 +46,7 @@ Cases:
 
 import pathlib as pl
 import shutil
+import subprocess
 import sys
 
 import flopy
@@ -56,6 +61,18 @@ except ImportError:
     import mf6adj
 
 mf6_bin, lib_name = mf6adj.get_conda_mf6_paths()
+
+
+def _has_connection_status():
+    """Whether MODFLOW 6 reads CONNECTION_STATUS, a 6.9.0 development setting."""
+    from mf6adj.utils.utils_modflow import parse_mf6_version
+
+    out = subprocess.run([str(mf6_bin), "-v"], capture_output=True, text=True)
+    release, is_dev = parse_mf6_version(out.stdout.split(":")[-1].strip())
+    return release >= (6, 9, 0) and is_dev
+
+
+HAS_CONNECTION_STATUS = _has_connection_status()
 
 NAME = "maw"
 NLAY, NROW, NCOL = 3, 7, 7
@@ -78,11 +95,13 @@ def _build_model(
     nstp=1,
     second_package=False,
     conductance=None,
+    inactive_connection=None,
 ):
     """An unconfined model pumped through a multi-aquifer well.
 
     The screen is only partly saturated in the upper layer, so the conductance
-    of that connection follows the head.
+    of that connection follows the head. ``inactive_connection`` is the
+    zero-based connection of maw-1 made inactive.
     """
     ws = pl.Path(ws)
     if ws.exists():
@@ -177,9 +196,25 @@ def _build_model(
         saverecord=[("HEAD", "ALL"), ("BUDGET", "ALL")],
     )
     sim.write_simulation(silent=True)
+    if inactive_connection is not None:
+        _make_connection_inactive(
+            ws / gwf.get_package("maw-1").filename, inactive_connection
+        )
     success, buff = sim.run_simulation(silent=True)
     assert success, "\n".join(buff[-20:])
     return ws
+
+
+def _make_connection_inactive(path, iconn):
+    """Add a CONNECTION_STATUS line to the first PERIOD block of a MAW file.
+
+    flopy does not write the setting, so it is added to the file directly.
+    """
+    lines = pl.Path(path).read_text().splitlines()
+    words = [line.upper().split()[:2] for line in lines]
+    end = words.index(["END", "PERIOD"])
+    lines.insert(end, f"  1  CONNECTION_STATUS  {iconn + 1}  INACTIVE")
+    pl.Path(path).write_text("\n".join(lines) + "\n")
 
 
 def _connection_flux(ws, iconn=0):
@@ -324,6 +359,37 @@ def test_inactive_well(function_tmpdir):
         _final_head(plus, observation) - _final_head(minus, observation)
     ) / (2.0 * dq)
     assert inactive["wel6_q"][WELL_CELL] == pytest.approx(finite_difference, rel=1.0e-3)
+
+
+@pytest.mark.skipif(
+    not HAS_CONNECTION_STATUS,
+    reason="CONNECTION_STATUS needs a MODFLOW 6 6.9.0 development build",
+)
+def test_inactive_connection(function_tmpdir):
+    """An inactive connection exchanges nothing, so its measure has no sensitivity.
+
+    The upper connection is partly saturated, where its Newton term is largest,
+    and a measure of an active connection of the same well still matches a
+    finite-difference derivative.
+    """
+    dq = -1.0
+    kwargs = {"inactive_connection": 0}
+    base = _build_model(function_tmpdir / "base", **kwargs)
+    plus = _build_model(function_tmpdir / "plus", wel_rate=WELL_RATE + dq, **kwargs)
+    minus = _build_model(function_tmpdir / "minus", wel_rate=WELL_RATE - dq, **kwargs)
+
+    assert _connection_flux(base, iconn=0) == 0.0
+    off = _solve_adjoint(base, _measure_entry("maw-1"), name="off")
+    assert off["wel6_q"][WELL_CELL] == 0.0
+
+    i, j = MAW_CELL
+    finite_difference = (
+        _connection_flux(plus, iconn=1) - _connection_flux(minus, iconn=1)
+    ) / (2.0 * dq)
+    assert abs(finite_difference) > 1.0e-4
+    entry = f"2 {i + 1} {j + 1} maw-1 direct 1.0 -1.0e+30"
+    on = _solve_adjoint(base, entry, name="on")
+    assert on["wel6_q"][WELL_CELL] == pytest.approx(finite_difference, rel=1.0e-3)
 
 
 def test_two_packages(function_tmpdir):

@@ -64,12 +64,12 @@ mf6_bin, lib_name = mf6adj.get_conda_mf6_paths()
 
 
 def _has_connection_status():
-    """Whether MODFLOW 6 reads CONNECTION_STATUS, a 6.9.0 development setting."""
+    """Whether MODFLOW 6 reads CONNECTION_STATUS, first available in 6.9.0."""
     from mf6adj.utils.utils_modflow import parse_mf6_version
 
     out = subprocess.run([str(mf6_bin), "-v"], capture_output=True, text=True)
-    release, is_dev = parse_mf6_version(out.stdout.split(":")[-1].strip())
-    return release >= (6, 9, 0) and is_dev
+    release, _ = parse_mf6_version(out.stdout.split(":")[-1].strip())
+    return release >= (6, 9, 0)
 
 
 HAS_CONNECTION_STATUS = _has_connection_status()
@@ -363,7 +363,7 @@ def test_inactive_well(function_tmpdir):
 
 @pytest.mark.skipif(
     not HAS_CONNECTION_STATUS,
-    reason="CONNECTION_STATUS needs a MODFLOW 6 6.9.0 development build",
+    reason="CONNECTION_STATUS needs MODFLOW 6 6.9.0 or later",
 )
 def test_inactive_connection(function_tmpdir):
     """An inactive connection exchanges nothing, so its measure has no sensitivity.

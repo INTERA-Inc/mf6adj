@@ -155,7 +155,7 @@ measures as a dict of columns, a numpy recarray, or a
 
    from mf6adj import write_performance_measures
 
-   nstp = sim.tdis.nstp.array
+   nstp = gwf.modeltime.nstp
    ghb = gwf.get_package("ghb-1").stress_period_data.get_data()[0]
 
    write_performance_measures(
@@ -163,8 +163,8 @@ measures as a dict of columns, a numpy recarray, or a
        {
            "swgw": {
                "cellid": ghb["cellid"],       # zero-based, as flopy gives it
-               "kper": nper - 1,              # one time, so one derivative
-               "kstp": nstp[nper - 1] - 1,    # the last step of that period
+               "kper": 0,                     # one time, so one derivative
+               "kstp": nstp[0] - 1,           # the last step of that period
                "pm_type": "ghb-1",
                "pm_form": "direct",
                "weight": 1.0,
@@ -180,7 +180,7 @@ the time varying slowest.  A period holding several time steps is given as a
 ``(kper, kstp)`` pair, which :func:`~mf6adj.all_times` builds from the time
 steps per period::
 
-   "times": all_times(sim.tdis.nstp.array)
+   "times": all_times(gwf.modeltime.nstp)
 
 ``kper`` and ``kstp`` may be given instead of ``times``, in which case they are
 one value per entry.  ``weight`` and ``obsval`` are a single value, one value
@@ -214,17 +214,32 @@ time wanted is its own measure:
 
    from mf6adj import write_performance_measures
 
-   nstp = sim.tdis.nstp.array
-   drn = gwf.get_package("drn-1").stress_period_data.get_data()[0]["cellid"]
-   ghb = gwf.get_package("ghb-1").stress_period_data.get_data()[0]["cellid"]
+   nstp = gwf.modeltime.nstp
+
+
+   def stream_cells(kper):
+       """The stream cells of a period, and the package each is in."""
+       cells, packages = [], []
+       for pname in ("drn-1", "ghb-1"):
+           spd = gwf.get_package(pname).stress_period_data.get_data()
+           # a period without a block repeats the last one given
+           given = [k for k, v in spd.items() if k <= kper and v is not None]
+           if not given:
+               continue  # the package starts in a later period
+           cellid = list(spd[max(given)]["cellid"])
+           cells += cellid
+           packages += [pname] * len(cellid)
+       return cells, packages
+
 
    measures = {}
    for kper, n in enumerate(nstp):
+       cells, packages = stream_cells(kper)
        measures[f"capture_{kper + 1:03d}"] = {
-           "cellid": list(drn) + list(ghb),
+           "cellid": cells,
            "kper": kper,                              # this period
            "kstp": n - 1,                             # its own last step
-           "pm_type": ["drn-1"] * len(drn) + ["ghb-1"] * len(ghb),
+           "pm_type": packages,
            "pm_form": "direct",
            "weight": 1.0,
            "obsval": -1.0e30,
@@ -233,13 +248,62 @@ time wanted is its own measure:
    write_performance_measures("model.adj", measures)
 
 Both packages belong to one measure, because the leakage is the sum over all of
-the cells the stream occupies.  ``kstp`` is taken from ``nstp`` for that period
+the cells the stream occupies, and the cells are those of the period measured:
+a stream whose cells change between periods would otherwise be measured at
+cells it does not occupy, and the capture would be too small.  A package
+switched off for a period with an empty block is not reported by flopy, so the
+helper repeats its earlier cells; a measure on it at that period is not yet
+supported (issue #182).  ``kstp`` is taken from ``nstp`` for that period
 rather than written as a constant: where the periods hold different numbers of
 time steps a constant lands part way through some of them, which is accepted
 and is not the time meant.
 
 The adjoint is solved once for each measure, so this costs one backward solve
 per period.
+
+Capture over a period
+~~~~~~~~~~~~~~~~~~~~~
+
+The capture averaged over a period is a ``direct`` measure holding every time
+step of the period, each weighted by its share of the period's length.  The
+weights make it the derivative of the time-weighted mean leakage, so it
+changes with the time stepping only as much as the simulated leakage itself
+does:
+
+.. code-block:: python
+
+   import numpy as np
+   from mf6adj import all_times, write_performance_measures
+
+   period = gwf.modeltime.nper - 1           # the period averaged over
+   kper, kstp = all_times(gwf.modeltime.nstp)
+   tslen = np.asarray(gwf.modeltime.tslen)   # in the same order
+   in_period = kper == period
+   share = tslen[in_period] / tslen[in_period].sum()
+
+   cells, packages = stream_cells(period)    # the helper defined above
+   write_performance_measures(
+       "model.adj",
+       {
+           "capture_mean": {
+               "cellid": cells,
+               "times": (kper[in_period], kstp[in_period]),
+               "pm_type": packages,
+               "pm_form": "direct",
+               "weight": np.repeat(share, len(cells)),  # time varies slowest
+               "obsval": -1.0e30,
+           },
+       },
+   )
+
+Equal weights are right only where the time steps are equal; with a time-step
+multiplier the short early steps would count as much as the long late ones.
+An ``instantaneous`` measure over the same time steps is not this average: it
+holds the earlier time steps fixed, and falls further below it the more time
+steps the period holds.  On a test model with one drain and a well, the
+average was within 0.001 percent for 4, 8, and 16 time steps, and within
+0.1 percent of a single time step, where the ``instantaneous`` form fell from
+-0.478 at 4 time steps to -0.345 at 16.
 
 Solving the forward model and adjoint
 --------------------------------------

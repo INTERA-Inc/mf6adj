@@ -772,6 +772,9 @@ class PerfMeas:
 
         # length of the step already solved, which is the one being carried back
         dt_next = None
+        # whether that step is transient, since its storage term is what holds
+        # this step's head
+        iss_next = None
         for itime, kk in enumerate(kperkstp[::-1]):
             # For an instantaneous measure, a time step with no observation
             # adds nothing, so skip it. The average below then uses only the
@@ -822,13 +825,18 @@ class PerfMeas:
             dt = float(hdf[sol_key].attrs["dt"])
             dt_carry = dt if dt_next is None else dt_next
             dt_next = dt
+            carries = iss_next == 0 and not is_instantaneous
+            iss_next = iss
             w = dt if is_instantaneous else 1.0
             wsum += w
 
-            if iss == 0 and not is_instantaneous:  # transient
+            if carries:
                 # drhsdh is the storage term that links this time step to the
-                # next. Multiplying it by the later step's result (lamb) carries
-                # that result backward in time into this step.
+                # next. It is in the next step's equation, so it is carried
+                # whenever that step is transient, including into a
+                # steady-state step it starts from. Multiplying it by the later
+                # step's result (lamb) carries that result backward in time
+                # into this step.
                 drhsdh = hdf[sol_key]["drhsdh"][:]
                 data["drhsdh"] = drhsdh
                 # drhsdh already holds this step's saturation, which is the
@@ -838,9 +846,9 @@ class PerfMeas:
                 # term goes as one over it, so carry it across.
                 rhs = (drhsdh * (dt / dt_carry) * lamb) - dfdh
             else:
-                # Either steady state or an instantaneous measure. In both
-                # cases there is no carryover from the later time step, so each
-                # time step is solved on its own.
+                # The last time step, a step followed by a steady-state one,
+                # which has no storage term, or an instantaneous measure. None
+                # carries anything from the later time step.
                 rhs = -dfdh
 
             self.logger.logger.debug(

@@ -129,9 +129,10 @@ def lam_drhs_dbnd(
         # MODFLOW forms no head term where a drain is below its elevation or a
         # river is above a head below its bottom. The drain then carries no
         # flow, so its values have no effect, and the river leaks at a rate set
-        # by its stage less its bottom rather than less the head.
+        # by its stage less its bottom rather than less the head. A zero
+        # conductance also gives no head term, so the head is checked too.
         disconnected = hcof is not None and hcof[i] == 0.0
-        if disconnected and ptype == "drn6":
+        if disconnected and ptype == "drn6" and head[n] <= bound[0]:
             continue
         # A package may scale the values it is given by an auxiliary
         # multiplier, which MODFLOW applies to the conductance where it forms
@@ -148,12 +149,14 @@ def lam_drhs_dbnd(
         weight = direct_weights.get(n, 0.0)
         if weight != 0.0:
             result_head[n] += weight * boundcond
-        if disconnected and ptype == "riv6":
+        # a river given no conductance carries no leakage to say whether it is
+        # perched, and its bottom is not stored, so it is formed as connected
+        if disconnected and ptype == "riv6" and boundcond != 0.0:
             # the leakage MODFLOW puts on the right-hand side is minus the
             # conductance, with its multiplier, times the stage less the
             # bottom, so its derivative with respect to the conductance given
             # is that right-hand side over the conductance
-            drive = -rhs[i] / bound[1] if bound[1] != 0.0 else 0.0
+            drive = -rhs[i] / bound[1]
             result_cond[n] += lamb[n] * drive
             if weight != 0.0:
                 result_cond[n] += weight * drive

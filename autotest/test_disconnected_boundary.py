@@ -12,7 +12,8 @@ Cases:
                                 sensitivities of a drain below its elevation, a
                                 river above a head below its bottom, and the
                                 same two connected, with and without an
-                                auxiliary multiplier, match a finite difference.
+                                auxiliary multiplier, and the connected two
+                                given no conductance, match a finite difference.
 """
 
 import pathlib as pl
@@ -38,15 +39,18 @@ HEAD_CELL = (0, 0, 3)
 COND = 5.0
 STAGE = 9.8
 
-# boundary type, the value that sets whether it is connected, and the
-# auxiliary multiplier on its conductance, if any
+# boundary type, the value that sets whether it is connected, the auxiliary
+# multiplier on its conductance, if any, and its conductance
 CASES = {
-    "drain_off": ("drn", 9.5, None),
-    "drain_on": ("drn", 7.0, None),
-    "river_perched": ("riv", 9.5, None),
-    "river_connected": ("riv", 5.0, None),
-    "river_perched_mult": ("riv", 9.5, 2.0),
-    "river_connected_mult": ("riv", 5.0, 2.0),
+    "drain_off": ("drn", 9.5, None, COND),
+    "drain_on": ("drn", 7.0, None, COND),
+    "river_perched": ("riv", 9.5, None, COND),
+    "river_connected": ("riv", 5.0, None, COND),
+    "river_perched_mult": ("riv", 9.5, 2.0, COND),
+    "river_connected_mult": ("riv", 5.0, 2.0, COND),
+    # MODFLOW forms no head term for a boundary given no conductance either
+    "drain_on_no_cond": ("drn", 7.0, None, 0.0),
+    "river_connected_no_cond": ("riv", 5.0, None, 0.0),
 }
 
 
@@ -126,10 +130,10 @@ def _head(ws):
 @pytest.mark.parametrize("case", CASES)
 def test_boundary_sensitivity(function_tmpdir, case, measure):
     """The boundary's own sensitivities match a finite difference."""
-    kind, value, mult = CASES[case]
+    kind, value, mult, cond = CASES[case]
     level_name = "elev" if kind == "drn" else "stage"
     level = value if kind == "drn" else STAGE
-    ws = _run(function_tmpdir / "base", kind, value, mult)
+    ws = _run(function_tmpdir / "base", kind, value, mult, cond)
 
     k, i, j = BOUNDARY if measure == "flow" else HEAD_CELL
     pm_type = "bnd-1" if measure == "flow" else "head"
@@ -149,12 +153,24 @@ def test_boundary_sensitivity(function_tmpdir, case, measure):
 
     step = 0.005
     for name, perturbed in (
-        ("cond", lambda d: {"cond": COND + d}),
-        (level_name, lambda d: {"level": level + d}),
+        ("cond", lambda d: {"cond": cond + d}),
+        (level_name, lambda d: {"cond": cond, "level": level + d}),
     ):
         plus = _run(function_tmpdir / "plus", kind, value, mult, **perturbed(step))
-        minus = _run(function_tmpdir / "minus", kind, value, mult, **perturbed(-step))
-        expected = (measured(plus) - measured(minus)) / (2.0 * step)
+        if name == "cond" and cond == 0.0:
+            # MODFLOW refuses a negative conductance, so the difference is
+            # taken to one side, to second order
+            twice = _run(
+                function_tmpdir / "twice", kind, value, mult, **perturbed(2.0 * step)
+            )
+            expected = (
+                -3.0 * measured(ws) + 4.0 * measured(plus) - measured(twice)
+            ) / (2.0 * step)
+        else:
+            minus = _run(
+                function_tmpdir / "minus", kind, value, mult, **perturbed(-step)
+            )
+            expected = (measured(plus) - measured(minus)) / (2.0 * step)
         actual = float(results[f"bnd-1_{name}"].to_numpy().ravel()[BOUNDARY[2]])
         assert np.isclose(actual, expected, rtol=1.0e-5, atol=1.0e-9), (
             f"{case}, {measure} measure, {name}: adjoint {actual:.6e}, "

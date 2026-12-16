@@ -163,8 +163,8 @@ measures as a dict of columns, a numpy recarray, or a
        {
            "swgw": {
                "cellid": ghb["cellid"],       # zero-based, as flopy gives it
-               "kper": nper - 1,              # one time, so one derivative
-               "kstp": nstp[nper - 1] - 1,    # the last step of that period
+               "kper": 0,                     # one time, so one derivative
+               "kstp": nstp[0] - 1,           # the last step of that period
                "pm_type": "ghb-1",
                "pm_form": "direct",
                "weight": 1.0,
@@ -222,9 +222,11 @@ time wanted is its own measure:
        cells, packages = [], []
        for pname in ("drn-1", "ghb-1"):
            spd = gwf.get_package(pname).stress_period_data.get_data()
-           # a period without its own data repeats the last one given
-           last = max(k for k, v in spd.items() if k <= kper and v is not None)
-           cellid = list(spd[last]["cellid"])
+           # a period without a block repeats the last one given
+           given = [k for k, v in spd.items() if k <= kper and v is not None]
+           if not given:
+               continue  # the package starts in a later period
+           cellid = list(spd[max(given)]["cellid"])
            cells += cellid
            packages += [pname] * len(cellid)
        return cells, packages
@@ -248,7 +250,10 @@ time wanted is its own measure:
 Both packages belong to one measure, because the leakage is the sum over all of
 the cells the stream occupies, and the cells are those of the period measured:
 a stream whose cells change between periods would otherwise be measured at
-cells it does not occupy, and the capture would be too small.  ``kstp`` is taken from ``nstp`` for that period
+cells it does not occupy, and the capture would be too small.  A package
+switched off for a period with an empty block is not reported by flopy, so the
+helper repeats its earlier cells; a measure on it at that period is not yet
+supported (issue #182).  ``kstp`` is taken from ``nstp`` for that period
 rather than written as a constant: where the periods hold different numbers of
 time steps a constant lands part way through some of them, which is accepted
 and is not the time meant.
@@ -276,7 +281,7 @@ does:
    in_period = kper == period
    share = tslen[in_period] / tslen[in_period].sum()
 
-   cells, packages = stream_cells(period)
+   cells, packages = stream_cells(period)    # the helper defined above
    write_performance_measures(
        "model.adj",
        {

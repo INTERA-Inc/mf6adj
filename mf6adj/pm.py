@@ -1528,13 +1528,16 @@ class PerfMeas:
                         }
                         if "auxmult" in group:
                             sp_bnd_dict["auxmult"] = group["auxmult"][:]
+                        if "hcof" in group:
+                            sp_bnd_dict["hcof"] = group["hcof"][:]
+                            sp_bnd_dict["rhs"] = group["rhs"][:]
                         direct_weights = {
                             pfr.inode: pfr.weight
                             for pfr in self._entries
                             if pfr.kperkstp == kk and pfr.pm_type == pname
                         }
                         sens_level, sens_cond = head_dependent.lam_drhs_dbnd(
-                            lamb, head, sp_bnd_dict, direct_weights
+                            lamb, head, sp_bnd_dict, direct_weights, ptype
                         )
                         comp_bnd_results[pname + "_" + bnd_dict[ptype][0]] += (
                             sens_level * w

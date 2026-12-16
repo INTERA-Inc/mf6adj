@@ -97,13 +97,22 @@ jobs:
             modflow: nightly
           # the last MODFLOW 6 release that holds the LAK and SFR input arrays
           # in the model rather than the input context, tested on one platform
-          # until support for 6.8.1 and earlier is removed
+          # until support for releases before 6.9.0 is removed
           - os: ubuntu-latest
             environment: default
             task: autotest-base
             run-type: std
             test-path: "."
             modflow: "6.8.1"
+          # the latest release, which holds the LAK and SFR input arrays in the
+          # input context and in the model, tested on one platform until
+          # support for releases before 6.9.0 is removed
+          - os: ubuntu-latest
+            environment: default
+            task: autotest-base
+            run-type: std
+            test-path: "."
+            modflow: "6.8.2"
     defaults:
       run:
         shell: bash

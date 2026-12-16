@@ -1265,7 +1265,7 @@ class Mf6Adj:
         if is_deprecated_mf6_version(version):
             msg = (
                 f"MODFLOW 6 {version or '6.7.0 or earlier'} is deprecated; support "
-                "for MODFLOW 6 6.8.1 and earlier will be removed in a future "
+                "for MODFLOW 6 releases before 6.9.0 will be removed in a future "
                 "release, about a year after MODFLOW 6 6.9.0 is released"
             )
             self.logger.logger.warning(msg)

@@ -173,6 +173,11 @@ def test_time_weighted_average(function_tmpdir, nstp, tsmult):
     the derivative of the time-weighted mean drain flow, and it matches a
     finite-difference derivative of that mean however the period is stepped.
     """
+    modeltime = flopy.discretization.modeltime.ModelTime(
+        perlen=[PERLEN], nstp=[nstp], tsmult=[tsmult]
+    )
+    assert np.allclose(_step_lengths(nstp, tsmult), modeltime.tslen, rtol=1.0e-12)
+
     adjoint = _solve(function_tmpdir / "avg", nstp, "average", tsmult)
     dq = 1.0
     plus = _run_flow(function_tmpdir / "plus", nstp, tsmult, rate=-20.0 + dq)
@@ -180,7 +185,7 @@ def test_time_weighted_average(function_tmpdir, nstp, tsmult):
     finite_difference = (
         _mean_drain_flow(plus, nstp, tsmult) - _mean_drain_flow(minus, nstp, tsmult)
     ) / (2.0 * dq)
-    assert np.isclose(adjoint, finite_difference, rtol=1.0e-3), (
+    assert np.isclose(adjoint, finite_difference, rtol=1.0e-6), (
         f"adjoint {adjoint:.6e}, finite difference {finite_difference:.6e}"
     )
 
@@ -189,7 +194,8 @@ def test_time_weighted_is_steady(function_tmpdir):
     """The time-weighted average moves only as the simulated flow does.
 
     On this model four even steps and eight steps with a multiplier of 1.5
-    both give -0.52532, where the instantaneous form gives -0.478 and -0.441.
+    agree within 0.001 percent at -0.5253, where the instantaneous form gives
+    -0.478 and -0.441.
     A single step gives -0.52584, the time-stepping error of the flow model.
     """
     even = _solve(function_tmpdir / "even", 4, "average")

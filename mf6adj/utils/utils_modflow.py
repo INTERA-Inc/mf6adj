@@ -516,10 +516,7 @@ def get_auxiliary_multiplier(gwf_name, pak_name, gwf, nbound) -> np.ndarray:
 
     A package given ``AUXMULTNAME`` scales its values by an auxiliary variable,
     which MODFLOW 6 applies where it forms its terms rather than folding into
-    the values it keeps. The package points its arrays at the input memory
-    path, so the multiplier is under the entry checked in from there; the entry
-    under the package path is a separate array that is left at zero. Both are
-    read, and the one carrying values is taken.
+    the values it keeps.
 
     Parameters
     ----------
@@ -538,17 +535,55 @@ def get_auxiliary_multiplier(gwf_name, pak_name, gwf, nbound) -> np.ndarray:
         Multiplier for each boundary. A package with no multiplier, or one
         whose multiplier cannot be read, returns one for every boundary.
     """
-    ones = np.ones(nbound)
+    return _auxiliary_column(gwf_name, pak_name, gwf, nbound, "IAUXMULTCOL", 1.0)
+
+
+def get_drain_depth(gwf_name, pak_name, gwf, nbound) -> np.ndarray:
+    """Return the drainage depth of a drain package, zero where it has none.
+
+    A drain package given ``AUXDEPTHNAME`` scales the flow of each drain with a
+    nonzero depth over the interval between its elevation and its elevation
+    plus the depth.
+
+    Parameters
+    ----------
+    gwf_name : str
+        Name of the groundwater-flow model.
+    pak_name : str
+        Package name from the model name file.
+    gwf : modflowapi.ModflowApi
+        MODFLOW 6 groundwater-flow instance.
+    nbound : int
+        Number of drains in the package.
+
+    Returns
+    -------
+    numpy.ndarray
+        Drainage depth for each drain.
+    """
+    return _auxiliary_column(gwf_name, pak_name, gwf, nbound, "IAUXDDRNCOL", 0.0)
+
+
+def _auxiliary_column(gwf_name, pak_name, gwf, nbound, column_name, default):
+    """Return the auxiliary variable a package names by a column index.
+
+    The package points its arrays at the input memory path, so the auxiliary
+    variables are under the entry checked in from there; the entry under the
+    package path is a separate array that is left at zero. Both are read, and
+    the one carrying values is taken. A column that cannot be read, or that is
+    zero everywhere, gives ``default`` for every boundary.
+    """
+    fallback = np.full(nbound, default)
     try:
         column = int(
             np.asarray(
-                gwf.get_value(gwf.get_var_address("IAUXMULTCOL", gwf_name, pak_name))
+                gwf.get_value(gwf.get_var_address(column_name, gwf_name, pak_name))
             ).ravel()[0]
         )
     except Exception:
-        return ones
+        return fallback
     if column <= 0:
-        return ones
+        return fallback
     for name in ("AUXVAR_IDM", "AUXVAR"):
         try:
             auxvar = np.asarray(
@@ -559,11 +594,39 @@ def get_auxiliary_multiplier(gwf_name, pak_name, gwf, nbound) -> np.ndarray:
         if auxvar.ndim != 2 or auxvar.shape[0] != nbound or auxvar.shape[1] < column:
             continue
         values = auxvar[:, column - 1]
-        # a multiplier of zero everywhere would apply nothing at all, so it is
-        # read as the array that was never filled rather than as a rate of zero
+        # a column of zeros everywhere is read as the array that was never
+        # filled; for a multiplier that would apply nothing at all, and for a
+        # drainage depth it is the same as having none
         if np.any(values != 0.0):
             return values.copy()
-    return ones
+    return fallback
+
+
+def get_cubic_scaling(gwf_name, pak_name, gwf) -> int:
+    """Return whether a drain package scales its drains with the cubic form.
+
+    MODFLOW 6 uses the cubic form under the Newton-Raphson formulation, or
+    where ``CUBIC_SCALING`` is given, and a linear form otherwise.
+
+    Parameters
+    ----------
+    gwf_name : str
+        Name of the groundwater-flow model.
+    pak_name : str
+        Package name from the model name file.
+    gwf : modflowapi.ModflowApi
+        MODFLOW 6 groundwater-flow instance.
+
+    Returns
+    -------
+    int
+        One for the cubic form, zero for the linear form.
+    """
+    return int(
+        np.asarray(
+            gwf.get_value(gwf.get_var_address("ICUBIC_SCALING", gwf_name, pak_name))
+        ).ravel()[0]
+    )
 
 
 def auto_flow_reduce(gwf_name, pak_name, gwf) -> int:

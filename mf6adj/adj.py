@@ -32,6 +32,8 @@ from .utils.utils_modflow import (
     auto_flow_reduce,
     convertible_cells,
     get_auxiliary_multiplier,
+    get_cubic_scaling,
+    get_drain_depth,
     get_lrc,
     get_mf6_bound_dict,
     get_model_names_from_mfsim,
@@ -997,6 +999,27 @@ class Mf6Adj:
                                         len(nodelist),
                                     ),
                                 }
+                                if package_type == "drn6":
+                                    # a drain with a drainage depth scales its
+                                    # flow by a function of the head, which its
+                                    # derivatives follow
+                                    depth = get_drain_depth(
+                                        self._gwf_name,
+                                        tag.upper(),
+                                        self._gwf,
+                                        len(nodelist),
+                                    )
+                                    if np.any(depth != 0.0):
+                                        data_dict[tag]["drndepth"] = depth
+                                        data_dict[tag]["icubic_scaling"] = np.array(
+                                            [
+                                                get_cubic_scaling(
+                                                    self._gwf_name,
+                                                    tag.upper(),
+                                                    self._gwf,
+                                                )
+                                            ]
+                                        )
                                 if package_type == "wel6":
                                     # a reduced well rate follows the head, and
                                     # that is only carried into the matrix by

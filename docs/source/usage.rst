@@ -155,7 +155,7 @@ measures as a dict of columns, a numpy recarray, or a
 
    from mf6adj import write_performance_measures
 
-   nstp = sim.tdis.nstp.array
+   nstp = gwf.modeltime.nstp
    ghb = gwf.get_package("ghb-1").stress_period_data.get_data()[0]
 
    write_performance_measures(
@@ -180,7 +180,7 @@ the time varying slowest.  A period holding several time steps is given as a
 ``(kper, kstp)`` pair, which :func:`~mf6adj.all_times` builds from the time
 steps per period::
 
-   "times": all_times(sim.tdis.nstp.array)
+   "times": all_times(gwf.modeltime.nstp)
 
 ``kper`` and ``kstp`` may be given instead of ``times``, in which case they are
 one value per entry.  ``weight`` and ``obsval`` are a single value, one value
@@ -214,7 +214,7 @@ time wanted is its own measure:
 
    from mf6adj import write_performance_measures
 
-   nstp = sim.tdis.nstp.array
+   nstp = gwf.modeltime.nstp
    drn = gwf.get_package("drn-1").stress_period_data.get_data()[0]["cellid"]
    ghb = gwf.get_package("ghb-1").stress_period_data.get_data()[0]["cellid"]
 
@@ -240,6 +240,45 @@ and is not the time meant.
 
 The adjoint is solved once for each measure, so this costs one backward solve
 per period.
+
+Capture over a period
+~~~~~~~~~~~~~~~~~~~~~
+
+The capture averaged over a period is a ``direct`` measure holding every time
+step of the period, each weighted by its share of the period's length.  The
+weights make it the derivative of the time-weighted mean leakage, so it does
+not change when the period is divided into more or longer time steps:
+
+.. code-block:: python
+
+   import numpy as np
+   from mf6adj import all_times, write_performance_measures
+
+   kper, kstp = all_times(gwf.modeltime.nstp)
+   tslen = np.asarray(gwf.modeltime.tslen)   # in the same order
+   in_period = kper == nper - 1              # the period averaged over
+   share = tslen[in_period] / tslen[in_period].sum()
+
+   cells = list(drn) + list(ghb)
+   write_performance_measures(
+       "model.adj",
+       {
+           "capture_mean": {
+               "cellid": cells,
+               "times": (kper[in_period], kstp[in_period]),
+               "pm_type": ["drn-1"] * len(drn) + ["ghb-1"] * len(ghb),
+               "pm_form": "direct",
+               "weight": np.repeat(share, len(cells)),  # time varies slowest
+               "obsval": -1.0e30,
+           },
+       },
+   )
+
+Equal weights are right only where the time steps are equal; with a time-step
+multiplier the short early steps would count as much as the long late ones.
+An ``instantaneous`` measure over the same time steps is not this average: it
+holds the earlier time steps fixed, and falls further below it the more time
+steps the period holds.
 
 Solving the forward model and adjoint
 --------------------------------------

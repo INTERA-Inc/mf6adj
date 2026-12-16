@@ -15,6 +15,10 @@ Cases:
                                            state, and in the periods around a
                                            steady state between two transient
                                            ones.
+  - test_convertible_newton              : the same after a steady state, with
+                                           convertible cells under the
+                                           Newton-Raphson formulation, where
+                                           specific yield is carried as well.
 """
 
 import pathlib as pl
@@ -48,27 +52,44 @@ SEQUENCES = {
 }
 
 
-def _run(ws, steady, rate=RATE, drain_cond=DRAIN_COND):
-    """Run the flow model with the given steady-state periods."""
+def _run(ws, steady, rate=RATE, drain_cond=DRAIN_COND, convertible=False):
+    """Run the flow model with the given steady-state periods.
+
+    A convertible model has its water table below the top, specific yield,
+    and periods short enough that storage matters, and uses Newton-Raphson.
+    """
     ws = pl.Path(ws)
     if ws.exists():
         shutil.rmtree(ws)
     ws.mkdir(parents=True)
     sim = flopy.mf6.MFSimulation(sim_name=NAME, sim_ws=str(ws), exe_name=mf6_bin)
-    flopy.mf6.ModflowTdis(sim, nper=len(PERIODS), perioddata=PERIODS)
+    periods = PERIODS
+    if convertible:
+        periods = [(1.0, 1, 1.0), (30.0, 4, 1.0), (30.0, 4, 1.0)]
+    head = 9.0 if convertible else 10.0
+    flopy.mf6.ModflowTdis(sim, nper=len(periods), perioddata=periods)
     flopy.mf6.ModflowIms(
-        sim, complexity="simple", outer_dvclose=1.0e-12, inner_dvclose=1.0e-13
+        sim,
+        complexity="moderate" if convertible else "simple",
+        outer_dvclose=1.0e-13,
+        inner_dvclose=1.0e-14,
     )
-    gwf = flopy.mf6.ModflowGwf(sim, modelname=NAME, save_flows=True)
+    gwf = flopy.mf6.ModflowGwf(
+        sim,
+        modelname=NAME,
+        save_flows=True,
+        newtonoptions="NEWTON" if convertible else None,
+    )
     flopy.mf6.ModflowGwfdis(
         gwf, nlay=1, nrow=1, ncol=NCOL, delr=100.0, delc=100.0, top=10.0, botm=0.0
     )
-    flopy.mf6.ModflowGwfic(gwf, strt=10.0)
-    flopy.mf6.ModflowGwfnpf(gwf, icelltype=0, k=10.0)
+    flopy.mf6.ModflowGwfic(gwf, strt=head)
+    flopy.mf6.ModflowGwfnpf(gwf, icelltype=int(convertible), k=10.0)
     flopy.mf6.ModflowGwfsto(
         gwf,
-        iconvert=0,
+        iconvert=int(convertible),
         ss=1.0e-2,
+        sy=0.2,
         steady_state={k: True for k, s in enumerate(steady) if s},
         transient={k: True for k, s in enumerate(steady) if not s},
     )
@@ -76,7 +97,7 @@ def _run(ws, steady, rate=RATE, drain_cond=DRAIN_COND):
         gwf, stress_period_data=[[DRAIN, 5.0, drain_cond]], pname="drn-1"
     )
     flopy.mf6.ModflowGwfchd(
-        gwf, stress_period_data=[[(0, 0, NCOL - 1), 10.0]], pname="chd-1"
+        gwf, stress_period_data=[[(0, 0, NCOL - 1), head]], pname="chd-1"
     )
     flopy.mf6.ModflowGwfwel(gwf, stress_period_data=[[WELL, rate]], pname="wel-1")
     flopy.mf6.ModflowGwfoc(
@@ -93,17 +114,10 @@ def _drain_flow(ws, kper, kstp):
     return float(cbc.get_data(text="DRN", kstpkper=(kstp, kper))[0]["q"][0])
 
 
-@pytest.mark.parametrize("sequence", SEQUENCES)
-@pytest.mark.parametrize("kper, kstp", [(1, 0), (1, 3), (2, 0)])
-def test_carry_matches_finite_difference(function_tmpdir, sequence, kper, kstp):
-    """A drain measure after a change of storage state matches a finite difference.
-
-    The well rate and the drain conductance are applied in every period, so
-    each sensitivity is the derivative with respect to a value held through
-    the whole run.
-    """
-    steady = SEQUENCES[sequence]
-    ws = _run(function_tmpdir / "base", steady)
+def _check(ws_root, steady, kper, kstp, convertible=False, rtol=1.0e-6):
+    """Compare the well rate and drain conductance sensitivities of a drain
+    measure with a central finite difference."""
+    ws = _run(ws_root / "base", steady, convertible=convertible)
     with open(ws / "pm.dat", "w") as f:
         f.write("begin performance_measure drain\n")
         f.write(
@@ -119,20 +133,47 @@ def test_carry_matches_finite_difference(function_tmpdir, sequence, kper, kstp):
     adj.finalize()
 
     def central_difference(name, base, step):
-        plus = _run(function_tmpdir / "plus", steady, **{name: base + step})
-        minus = _run(function_tmpdir / "minus", steady, **{name: base - step})
+        plus = _run(
+            ws_root / "plus", steady, convertible=convertible, **{name: base + step}
+        )
+        minus = _run(
+            ws_root / "minus", steady, convertible=convertible, **{name: base - step}
+        )
         return (_drain_flow(plus, kper, kstp) - _drain_flow(minus, kper, kstp)) / (
             2.0 * step
         )
 
-    expected = central_difference("rate", RATE, 1.0)
+    step = 0.01 if convertible else 1.0
+    expected = central_difference("rate", RATE, step)
     actual = float(results["wel6_q"].to_numpy().ravel()[WELL[2]])
-    assert np.isclose(actual, expected, rtol=1.0e-6), (
+    assert np.isclose(actual, expected, rtol=rtol), (
         f"well rate: adjoint {actual:.6e}, finite difference {expected:.6e}"
     )
 
-    expected = central_difference("drain_cond", DRAIN_COND, 1.0)
+    expected = central_difference("drain_cond", DRAIN_COND, step)
     actual = float(results["drn-1_cond"].to_numpy().ravel()[DRAIN[2]])
-    assert np.isclose(actual, expected, rtol=1.0e-5), (
+    assert np.isclose(actual, expected, rtol=max(rtol, 1.0e-5)), (
         f"drain conductance: adjoint {actual:.6e}, finite difference {expected:.6e}"
     )
+
+
+@pytest.mark.parametrize("sequence", SEQUENCES)
+@pytest.mark.parametrize("kper, kstp", [(1, 0), (1, 3), (2, 0)])
+def test_carry_matches_finite_difference(function_tmpdir, sequence, kper, kstp):
+    """A drain measure after a change of storage state matches a finite difference.
+
+    The well rate and the drain conductance are applied in every period, so
+    each sensitivity is the derivative with respect to a value held through
+    the whole run.
+    """
+    _check(function_tmpdir, SEQUENCES[sequence], kper, kstp)
+
+
+@pytest.mark.parametrize("kper, kstp", [(1, 0), (1, 3), (2, 0)])
+def test_convertible_newton(function_tmpdir, kper, kstp):
+    """The carry out of a steady state holds for convertible cells as well.
+
+    The tolerance allows for the finite difference of a nonlinear model.
+    """
+    steady = SEQUENCES["steady_then_transient"]
+    _check(function_tmpdir, steady, kper, kstp, convertible=True, rtol=2.0e-4)

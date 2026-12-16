@@ -32,6 +32,18 @@ UNSUPPORTED_STRESS_TYPES = (
     "mvr6",
 )
 
+# packages that change the conductance or storage terms, or add terms between
+# cells, that the adjoint forms by hand, so its conductivity and storage
+# sensitivities and the link between time steps would not be the derivative of
+# the equations the model solved
+UNSUPPORTED_FLOW_TYPES = (
+    "buy6",
+    "vsc6",
+    "gnc6",
+    "swi6",
+    "tac6",
+)
+
 # the MODFLOW 6 release that moved the LAK and SFR input arrays into the input
 # context, and the oldest release that will be supported once support for
 # earlier ones is removed; development builds of it hold them in either place

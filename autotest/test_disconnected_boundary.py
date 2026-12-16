@@ -11,7 +11,8 @@ Cases:
   - test_boundary_sensitivity : conductance and elevation or stage
                                 sensitivities of a drain below its elevation, a
                                 river above a head below its bottom, and the
-                                same two connected, match a finite difference.
+                                same two connected, with and without an
+                                auxiliary multiplier, match a finite difference.
 """
 
 import pathlib as pl
@@ -37,17 +38,19 @@ HEAD_CELL = (0, 0, 3)
 COND = 5.0
 STAGE = 9.8
 
-# boundary type, the value that sets whether it is connected, and the name of
-# its level in the results
+# boundary type, the value that sets whether it is connected, and the
+# auxiliary multiplier on its conductance, if any
 CASES = {
-    "drain_off": ("drn", 9.5),
-    "drain_on": ("drn", 7.0),
-    "river_perched": ("riv", 9.5),
-    "river_connected": ("riv", 5.0),
+    "drain_off": ("drn", 9.5, None),
+    "drain_on": ("drn", 7.0, None),
+    "river_perched": ("riv", 9.5, None),
+    "river_connected": ("riv", 5.0, None),
+    "river_perched_mult": ("riv", 9.5, 2.0),
+    "river_connected_mult": ("riv", 5.0, 2.0),
 }
 
 
-def _run(ws, kind, value, cond=COND, level=None):
+def _run(ws, kind, value, mult=None, cond=COND, level=None):
     """Run a steady-state model with a well and one drain or river.
 
     ``value`` is the drain elevation or the river bottom; ``level`` overrides
@@ -74,15 +77,23 @@ def _run(ws, kind, value, cond=COND, level=None):
     )
     flopy.mf6.ModflowGwfic(gwf, strt=9.0)
     flopy.mf6.ModflowGwfnpf(gwf, icelltype=1, k=10.0)
+    aux = {} if mult is None else {"auxiliary": ["mult"], "auxmultname": "mult"}
+    extra = [] if mult is None else [mult]
     if kind == "drn":
         elev = value if level is None else level
         flopy.mf6.ModflowGwfdrn(
-            gwf, stress_period_data=[[BOUNDARY, elev, cond]], pname="bnd-1"
+            gwf,
+            stress_period_data=[[BOUNDARY, elev, cond, *extra]],
+            pname="bnd-1",
+            **aux,
         )
     else:
         stage = STAGE if level is None else level
         flopy.mf6.ModflowGwfriv(
-            gwf, stress_period_data=[[BOUNDARY, stage, cond, value]], pname="bnd-1"
+            gwf,
+            stress_period_data=[[BOUNDARY, stage, cond, value, *extra]],
+            pname="bnd-1",
+            **aux,
         )
     flopy.mf6.ModflowGwfchd(
         gwf, stress_period_data=[[(0, 0, NCOL - 1), 9.0]], pname="chd-1"
@@ -115,10 +126,10 @@ def _head(ws):
 @pytest.mark.parametrize("case", CASES)
 def test_boundary_sensitivity(function_tmpdir, case, measure):
     """The boundary's own sensitivities match a finite difference."""
-    kind, value = CASES[case]
+    kind, value, mult = CASES[case]
     level_name = "elev" if kind == "drn" else "stage"
     level = value if kind == "drn" else STAGE
-    ws = _run(function_tmpdir / "base", kind, value)
+    ws = _run(function_tmpdir / "base", kind, value, mult)
 
     k, i, j = BOUNDARY if measure == "flow" else HEAD_CELL
     pm_type = "bnd-1" if measure == "flow" else "head"
@@ -141,8 +152,8 @@ def test_boundary_sensitivity(function_tmpdir, case, measure):
         ("cond", lambda d: {"cond": COND + d}),
         (level_name, lambda d: {"level": level + d}),
     ):
-        plus = _run(function_tmpdir / "plus", kind, value, **perturbed(step))
-        minus = _run(function_tmpdir / "minus", kind, value, **perturbed(-step))
+        plus = _run(function_tmpdir / "plus", kind, value, mult, **perturbed(step))
+        minus = _run(function_tmpdir / "minus", kind, value, mult, **perturbed(-step))
         expected = (measured(plus) - measured(minus)) / (2.0 * step)
         actual = float(results[f"bnd-1_{name}"].to_numpy().ravel()[BOUNDARY[2]])
         assert np.isclose(actual, expected, rtol=1.0e-5, atol=1.0e-9), (

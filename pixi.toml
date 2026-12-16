@@ -112,6 +112,9 @@ install-modflow = {cmd = "get-modflow --repo modflow6-nightly-build :python"}
 install-gridgen = {cmd = "get-modflow --subset gridgen :python"}
 
 # test
+# The latest MODFLOW 6 nightly build, then the tests. CI installs the build
+# itself and runs autotest-base, so a job testing a pinned release keeps it.
+test = { depends-on = ["install-modflow", "autotest-base"] }
 autotest = { depends-on = ["autotest-base", "autotest-notebooks"] }
 autotest-base = { depends-on = ["clean-tests"], cmd = "pytest -v -n=auto --durations=0 --cov=mf6adj --cov-report=xml --keep-failed .failed", cwd = "autotest" }
 # Everything but the tests marked slow. What a second python version catches is

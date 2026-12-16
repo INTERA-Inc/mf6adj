@@ -186,10 +186,11 @@ def test_time_weighted_average(function_tmpdir, nstp, tsmult):
 
 
 def test_time_weighted_is_steady(function_tmpdir):
-    """The time-weighted average does not move with the time stepping.
+    """The time-weighted average moves only as the simulated flow does.
 
     On this model four even steps and eight steps with a multiplier of 1.5
     both give -0.52532, where the instantaneous form gives -0.478 and -0.441.
+    A single step gives -0.52584, the time-stepping error of the flow model.
     """
     even = _solve(function_tmpdir / "even", 4, "average")
     multiplied = _solve(function_tmpdir / "mult", 8, "average", tsmult=1.5)

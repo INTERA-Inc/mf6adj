@@ -74,6 +74,7 @@ def test_parse_version(version, expected):
         ("", True),
         ("6.7.0", True),
         ("6.8.1", True),
+        ("6.8.2", True),
         ("6.9.0.dev0", False),
         ("6.9.0", False),
         ("6.10.0.dev0", False),
@@ -101,7 +102,7 @@ def test_input_context(version, names, expected):
 
 @pytest.mark.parametrize(
     "version, deprecated",
-    [(None, True), ("6.8.1", True), ("6.9.0.dev0", False)],
+    [(None, True), ("6.8.1", True), ("6.8.2", True), ("6.9.0.dev0", False)],
 )
 def test_deprecation_warning(version, deprecated):
     adj = types.SimpleNamespace(
@@ -113,3 +114,5 @@ def test_deprecation_warning(version, deprecated):
         Mf6Adj._get_gwf_version(adj)
     future = [w for w in caught if issubclass(w.category, FutureWarning)]
     assert len(future) == int(deprecated)
+    for w in future:
+        assert "releases before 6.9.0" in str(w.message)

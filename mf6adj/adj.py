@@ -27,6 +27,7 @@ from .utils.utils_fileio import _write_group_to_hdf
 from .utils.utils_logger import _LoggerUtil
 from .utils.utils_modflow import (
     SUPPORTED_PACKAGE_TYPES,
+    UNSUPPORTED_FLOW_TYPES,
     UNSUPPORTED_STRESS_TYPES,
     auto_flow_reduce,
     convertible_cells,
@@ -141,6 +142,20 @@ class Mf6Adj:
                     "aquifer is carried by the flow matrix, so the head "
                     "sensitivities account for it, but those packages have no "
                     "sensitivities of their own and cannot be measured."
+                )
+            refused = sorted(
+                f"{name} ({package_type})"
+                for package_type in UNSUPPORTED_FLOW_TYPES
+                for name in self._gwf_package_dict.get(package_type, [])
+            )
+            if refused:
+                raise Exception(
+                    "the flow model has packages that change the conductance "
+                    "or storage terms the adjoint forms: "
+                    f"{', '.join(refused)}. The hydraulic conductivity and "
+                    "storage sensitivities, and the link between time steps, "
+                    "would not be the derivative of the equations the model "
+                    "solved. Run the flow model without them."
                 )
             if self._gwf_model_dict[self._gwf_name] != "gwf6":
                 raise Exception(

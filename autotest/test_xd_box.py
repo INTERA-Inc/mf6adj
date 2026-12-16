@@ -644,13 +644,16 @@ def test_xd_box_instantaneous():
 
     An 'instantaneous' measure uses the same value as 'direct', but it looks at
     each time step on its own and ignores how later time steps feed back into
-    earlier ones. The adjoint solve runs from the last time step to the first.
+    earlier ones. The adjoint solve runs from the last time step to the first,
+    and what feeds back into a step is the storage term of the step after it.
     For a model with a steady-state period followed by transient periods, and
     the same head observation, this means:
 
-      * steady-state step   -> same as direct (nothing feeds back anyway)
-      * last step solved    -> same as direct (nothing has fed back yet)
-      * transient, not last -> differs from direct (the feedback is dropped)
+      * last step solved             -> same as direct (nothing has fed back)
+      * followed by a steady state   -> same as direct (no storage term)
+      * followed by a transient step -> differs from direct (the feedback is
+                                        dropped), the steady-state step
+                                        included
 
     The overall (composite) result for an instantaneous measure is the average
     of the per-step results (each weighted by its time-step length), not the
@@ -739,19 +742,23 @@ def test_xd_box_instantaneous():
     last_solved = steps[-1]  # last in time == first solved going backward
 
     saw_transient_diff = False
-    for kk in steps:
+    saw_steady_diff = False
+    for kk, kk_next in zip(steps, steps[1:] + [None]):
         diff = np.max(np.abs(direct_lam[kk] - inst_lam[kk]))
-        should_match = iss[kk] == 1 or kk == last_solved
+        should_match = kk == last_solved or iss[kk_next] == 1
         if should_match:
             assert diff < 1e-12, (
                 f"step {kk} (iss={iss[kk]}) should match direct, max diff {diff}"
             )
         else:
             assert diff >= 1e-12, (
-                f"transient step {kk} should differ from direct (coupling dropped)"
+                f"step {kk} is followed by a transient step and should differ "
+                "from direct (coupling dropped)"
             )
             saw_transient_diff = True
+            saw_steady_diff = saw_steady_diff or iss[kk] == 1
     assert saw_transient_diff, "no transient step exercised the time decoupling"
+    assert saw_steady_diff, "no steady-state step was carried into from a transient"
 
     # the overall result is the per-step results averaged over time, each
     # weighted by its time-step length

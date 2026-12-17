@@ -23,7 +23,11 @@ from scipy.sparse.linalg import (
 
 from .advanced_packages import LakeCoupling, MawCoupling, SfrCoupling
 from .packages import head_dependent, hfb, npf, recharge, well
-from .packages.head_dependent import DRAIN_CORNER_TOL, drop_corner_entries
+from .packages.head_dependent import (
+    DRAIN_CORNER_TOL,
+    drain_depth_hcof,
+    drop_corner_entries,
+)
 from .utils.utils import SolverCallback
 from .utils.utils_conditioning import (
     LOOSE_RESIDUAL,
@@ -764,6 +768,7 @@ class PerfMeas:
         comp_bnd_results = {}
         # a reduced well rate is reported once per package, not once per step
         warned_flow_reduce = set()
+        warned_drain_depth = set()
         for ptype, pnames in gwf_package_dict.items():
             if ptype in bnd_dict:
                 for pname in pnames:
@@ -1492,6 +1497,23 @@ class PerfMeas:
                     "reduction follows the head and the sensitivity is "
                     "approximate."
                 )
+            # a drain's drainage-depth scaling follows the head in the same way
+            for name in gwf_package_dict.get("drn6", []):
+                if (
+                    is_newton
+                    or name in warned_drain_depth
+                    or name not in hdf[sol_key]
+                    or "drndepth" not in hdf[sol_key][name]
+                ):
+                    continue
+                warned_drain_depth.add(name)
+                self.logger.logger.warning(
+                    f"drain package '{name}' scales its drains by a drainage "
+                    "depth, and the flow model did not use the Newton-Raphson "
+                    "formulation, so the matrix does not carry how that "
+                    "scaling follows the head and the sensitivity is "
+                    "approximate."
+                )
             welq_sens = lamb * wel_factor
             data["wel6_q"] = welq_sens
             comp_welq_sens += welq_sens * w
@@ -1531,6 +1553,11 @@ class PerfMeas:
                         if "hcof" in group:
                             sp_bnd_dict["hcof"] = group["hcof"][:]
                             sp_bnd_dict["rhs"] = group["rhs"][:]
+                        if "drndepth" in group:
+                            sp_bnd_dict["drndepth"] = group["drndepth"][:]
+                            sp_bnd_dict["icubic_scaling"] = int(
+                                group["icubic_scaling"][0]
+                            )
                         direct_weights = {
                             pfr.inode: pfr.weight
                             for pfr in self._entries
@@ -1797,6 +1824,8 @@ class PerfMeas:
                             + f"within {tol:g} of their elevation from the "
                             + "performance measure derivative"
                         )
+                    # a drain's drainage-depth scaling follows the head too
+                    hcof = drain_depth_hcof(sol_dataset[pfr.pm_type], hcof, head)
                     # A cell can carry more than one boundary from the same
                     # package - a lake connected both vertically and
                     # horizontally to it - and the measure sums the flow through

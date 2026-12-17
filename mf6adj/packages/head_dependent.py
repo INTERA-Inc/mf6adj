@@ -43,7 +43,11 @@ def drain_corner_entries(group, head, tol=DRAIN_CORNER_TOL):
     above = head[nodes] - group["elev"][:]
     # an active drain this close to its elevation carries no flow and turns off
     # under any drawdown, so its conductance is not a defensible derivative
-    return (hcof != 0.0) & (above <= tol)
+    corner = (hcof != 0.0) & (above <= tol)
+    # a drain with a drainage depth turns on smoothly, so it has no corner
+    if "drndepth" in group:
+        corner &= group["drndepth"][:] == 0.0
+    return corner
 
 
 def drop_corner_entries(group, hcof, head, tol=DRAIN_CORNER_TOL):
@@ -72,6 +76,87 @@ def drop_corner_entries(group, hcof, head, tol=DRAIN_CORNER_TOL):
     adjusted = hcof.copy()
     adjusted[corner] = 0.0
     return adjusted, ncorner
+
+
+def drain_depth_scaling(head, elev, depth, cubic):
+    """Return the drainage-depth scaling of drains and its head derivative.
+
+    MODFLOW 6 scales the flow of a drain with a nonzero drainage depth by a
+    factor that rises from zero to one between the lower and upper of its
+    elevation and its elevation plus the depth, and drives the flow from the
+    lower of the two.
+
+    Parameters
+    ----------
+    head : ndarray
+        Head in each drain's cell.
+    elev : ndarray
+        Drain elevation.
+    depth : ndarray
+        Drainage depth, nonzero.
+    cubic : bool
+        Whether the package uses the cubic form rather than the linear one.
+
+    Returns
+    -------
+    tuple[ndarray, ndarray, ndarray]
+        Elevation the flow is driven from, scaling factor, and derivative of
+        the factor with respect to the head.
+    """
+    head = np.asarray(head, dtype=float)
+    top = np.maximum(elev + depth, elev)
+    bot = np.minimum(elev + depth, elev)
+    thick = top - bot
+    s = (head - bot) / thick
+    inside = (s >= 0.0) & (s < 1.0)
+    if cubic:
+        # sQSaturation with c1 = -1 and c2 = 2
+        factor = np.where(s < 0.0, 0.0, np.where(s < 1.0, 2.0 * s**2 - s**3, 1.0))
+        dfactor = np.where(inside, (4.0 * s - 3.0 * s**2) / thick, 0.0)
+    else:
+        # sQuadraticSaturation with eps = 0, which is linear
+        factor = np.clip(s, 0.0, 1.0)
+        dfactor = np.where(inside, 1.0 / thick, 0.0)
+    return bot, factor, dfactor
+
+
+def drain_depth_hcof(group, hcof, head):
+    """Add the head dependence of the drainage-depth scaling to drain hcof.
+
+    MODFLOW 6's hcof for a drain with a drainage depth is minus its scaling
+    factor times its conductance, which leaves out how the factor follows the
+    head. A flux measure on the drain needs the whole derivative.
+
+    Parameters
+    ----------
+    group : h5py.Group
+        Forward-solution group for one drain package.
+    hcof : ndarray
+        Boundary hcof for the package.
+    head : ndarray
+        Simulated head for every node.
+
+    Returns
+    -------
+    ndarray
+        Derivative of each drain's flow with respect to its cell head.
+    """
+    if "drndepth" not in group:
+        return hcof
+    depth = group["drndepth"][:]
+    with_depth = depth != 0.0
+    if not np.any(with_depth):
+        return hcof
+    nodes = group["nodelist"][:] - 1
+    cond = group["cond"][:] * group["auxmult"][:]
+    cubic = bool(group["icubic_scaling"][0])
+    h = head[nodes][with_depth]
+    bot, _, dfactor = drain_depth_scaling(
+        h, group["elev"][:][with_depth], depth[with_depth], cubic
+    )
+    adjusted = np.array(hcof, dtype=float)
+    adjusted[with_depth] += cond[with_depth] * dfactor * (bot - h)
+    return adjusted
 
 
 def lam_drhs_dbnd(
@@ -104,7 +189,8 @@ def lam_drhs_dbnd(
         A boundary the measure does not name has no direct contribution.
     ptype : str, optional
         Package type, ``"drn6"`` or ``"riv6"`` where the boundary is not
-        always connected to the aquifer.
+        always connected to the aquifer. A drain package may also give
+        ``sp_dict["drndepth"]`` and ``sp_dict["icubic_scaling"]``.
 
     Returns
     -------
@@ -124,13 +210,28 @@ def lam_drhs_dbnd(
     auxmult = sp_dict.get("auxmult")
     hcof = sp_dict.get("hcof")
     rhs = sp_dict.get("rhs")
+    depth = sp_dict.get("drndepth") if ptype == "drn6" else None
+    if depth is not None:
+        _add_drain_depth_terms(
+            lamb,
+            head,
+            sp_dict,
+            direct_weights,
+            depth,
+            auxmult,
+            result_head,
+            result_cond,
+        )
     for i, (node, bound) in enumerate(zip(sp_dict["node"], sp_dict["bound"])):
         n = node - 1
         # MODFLOW forms no head term where a drain is below its elevation or a
         # river is above a head below its bottom. The drain then carries no
         # flow, so its values have no effect, and the river leaks at a rate set
         # by its stage less its bottom rather than less the head. A zero
-        # conductance also gives no head term, so the head is checked too.
+        # conductance also gives no head term, so the head is checked too. A
+        # drain with a drainage depth was formed from its scaling above.
+        if depth is not None and depth[i] != 0.0:
+            continue
         disconnected = hcof is not None and hcof[i] == 0.0
         if disconnected and ptype == "drn6" and head[n] <= bound[0]:
             continue
@@ -169,3 +270,31 @@ def lam_drhs_dbnd(
             result_cond[n] += weight * (bound[0] - head[n]) * multiplier
 
     return result_head, result_cond
+
+
+def _add_drain_depth_terms(
+    lamb, head, sp_dict, direct_weights, depth, auxmult, result_head, result_cond
+):
+    """Add the sensitivities of the drains with a drainage depth.
+
+    The flow is the scaling factor times the conductance times the lower
+    elevation less the head, and the factor's interval moves with the
+    elevation. The drains are formed together, since a package can hold many.
+    """
+    with_depth = depth != 0.0
+    if not np.any(with_depth):
+        return
+    nodes = np.asarray(sp_dict["node"])[with_depth] - 1
+    bound = np.asarray(sp_dict["bound"])[with_depth]
+    multiplier = (
+        np.ones(nodes.size) if auxmult is None else np.asarray(auxmult)[with_depth]
+    )
+    cubic = bool(sp_dict.get("icubic_scaling", 1))
+    h = head[nodes]
+    bot, factor, dfactor = drain_depth_scaling(h, bound[:, 0], depth[with_depth], cubic)
+    dq_delev = bound[:, 1] * multiplier * (factor + (h - bot) * dfactor)
+    dq_dcond = factor * (bot - h) * multiplier
+    weight = np.array([direct_weights.get(n, 0.0) for n in nodes])
+    # a cell can hold more than one drain, so the terms accumulate
+    np.add.at(result_head, nodes, (lamb[nodes] + weight) * dq_delev)
+    np.add.at(result_cond, nodes, (lamb[nodes] + weight) * dq_dcond)

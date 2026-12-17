@@ -211,7 +211,17 @@ def lam_drhs_dbnd(
     hcof = sp_dict.get("hcof")
     rhs = sp_dict.get("rhs")
     depth = sp_dict.get("drndepth") if ptype == "drn6" else None
-    cubic = bool(sp_dict.get("icubic_scaling", 1))
+    if depth is not None:
+        _add_drain_depth_terms(
+            lamb,
+            head,
+            sp_dict,
+            direct_weights,
+            depth,
+            auxmult,
+            result_head,
+            result_cond,
+        )
     for i, (node, bound) in enumerate(zip(sp_dict["node"], sp_dict["bound"])):
         n = node - 1
         # MODFLOW forms no head term where a drain is below its elevation or a
@@ -219,10 +229,11 @@ def lam_drhs_dbnd(
         # flow, so its values have no effect, and the river leaks at a rate set
         # by its stage less its bottom rather than less the head. A zero
         # conductance also gives no head term, so the head is checked too. A
-        # drain with a drainage depth is formed from its scaling below.
+        # drain with a drainage depth was formed from its scaling above.
+        if depth is not None and depth[i] != 0.0:
+            continue
         disconnected = hcof is not None and hcof[i] == 0.0
-        has_depth = depth is not None and depth[i] != 0.0
-        if disconnected and ptype == "drn6" and not has_depth and head[n] <= bound[0]:
+        if disconnected and ptype == "drn6" and head[n] <= bound[0]:
             continue
         # A package may scale the values it is given by an auxiliary
         # multiplier, which MODFLOW applies to the conductance where it forms
@@ -232,23 +243,11 @@ def lam_drhs_dbnd(
         boundcond = 1e10
         if len(bound) > 1:
             boundcond = bound[1] * multiplier
-        weight = direct_weights.get(n, 0.0)
-        if has_depth:
-            # the flow is the scaling factor times the conductance times the
-            # lower elevation less the head, and the factor's interval moves
-            # with the elevation
-            bot, factor, dfactor = drain_depth_scaling(
-                head[n], bound[0], depth[i], cubic
-            )
-            dq_delev = boundcond * (factor + (head[n] - bot) * dfactor)
-            dq_dcond = factor * (bot - head[n]) * multiplier
-            result_head[n] += (lamb[n] + weight) * dq_delev
-            result_cond[n] += (lamb[n] + weight) * dq_dcond
-            continue
         # the second item in bound should be cond
         result_head[n] += lamb[n] * boundcond
         # Add the direct effect, only where the measure sums this
         # package's flux, and weighted the way the measure weights it
+        weight = direct_weights.get(n, 0.0)
         if weight != 0.0:
             result_head[n] += weight * boundcond
         # a river given no conductance carries no leakage to say whether it is
@@ -271,3 +270,31 @@ def lam_drhs_dbnd(
             result_cond[n] += weight * (bound[0] - head[n]) * multiplier
 
     return result_head, result_cond
+
+
+def _add_drain_depth_terms(
+    lamb, head, sp_dict, direct_weights, depth, auxmult, result_head, result_cond
+):
+    """Add the sensitivities of the drains with a drainage depth.
+
+    The flow is the scaling factor times the conductance times the lower
+    elevation less the head, and the factor's interval moves with the
+    elevation. The drains are formed together, since a package can hold many.
+    """
+    with_depth = depth != 0.0
+    if not np.any(with_depth):
+        return
+    nodes = np.asarray(sp_dict["node"])[with_depth] - 1
+    bound = np.asarray(sp_dict["bound"])[with_depth]
+    multiplier = (
+        np.ones(nodes.size) if auxmult is None else np.asarray(auxmult)[with_depth]
+    )
+    cubic = bool(sp_dict.get("icubic_scaling", 1))
+    h = head[nodes]
+    bot, factor, dfactor = drain_depth_scaling(h, bound[:, 0], depth[with_depth], cubic)
+    dq_delev = bound[:, 1] * multiplier * (factor + (h - bot) * dfactor)
+    dq_dcond = factor * (bot - h) * multiplier
+    weight = np.array([direct_weights.get(n, 0.0) for n in nodes])
+    # a cell can hold more than one drain, so the terms accumulate
+    np.add.at(result_head, nodes, (lamb[nodes] + weight) * dq_delev)
+    np.add.at(result_cond, nodes, (lamb[nodes] + weight) * dq_dcond)

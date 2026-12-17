@@ -44,6 +44,12 @@ Cases:
                                    partly saturated and one whose well head is
                                    held.
   - test_measure_on_maw_accepted : a measure naming a maw6 package is accepted.
+  - test_constant_head_connection : with the middle connection in a
+                                   constant-head cell, a measure of its flow,
+                                   which MODFLOW reports as zero, and a head
+                                   measure have sensitivities to the well rate,
+                                   the well's rate or head, and each connection
+                                   conductance that match a finite difference.
 """
 
 import pathlib as pl
@@ -86,6 +92,7 @@ GHB_HEAD = -4.0
 # conductances used where a test perturbs them, which needs them given rather
 # than computed from the well radius
 CONDUCTANCE = [40.0, 500.0, 1400.0]
+CHD_HEAD = -6.0
 
 
 def _build_model(
@@ -99,13 +106,15 @@ def _build_model(
     conductance=None,
     inactive_connection=None,
     maw_strt=TOP,
+    constant_head_layer=None,
 ):
     """An unconfined model pumped through a multi-aquifer well.
 
     The screen is only partly saturated in the upper layer, so the conductance
     of that connection follows the head. ``inactive_connection`` is the
-    zero-based connection of maw-1 made inactive, and ``maw_strt`` the starting
-    head of maw-1.
+    zero-based connection of maw-1 made inactive, ``maw_strt`` the starting
+    head of maw-1, and ``constant_head_layer`` the zero-based layer of the
+    well's cell held at a constant head.
     """
     ws = pl.Path(ws)
     if ws.exists():
@@ -144,6 +153,12 @@ def _build_model(
     flopy.mf6.ModflowGwfwel(
         gwf, stress_period_data=[[WELL_CELL, wel_rate]], pname="wel-1"
     )
+    if constant_head_layer is not None:
+        flopy.mf6.ModflowGwfchd(
+            gwf,
+            stress_period_data=[[(constant_head_layer, *MAW_CELL), CHD_HEAD]],
+            pname="chd-1",
+        )
     if status == "CONSTANT":
         period = [[0, "STATUS", "CONSTANT"], [0, "WELL_HEAD", maw_head]]
     elif status == "INACTIVE":
@@ -302,8 +317,8 @@ def test_conductance_derivative(function_tmpdir):
 
     original = MawCoupling.blocks
 
-    def without_conductance_derivative(self, sol_dataset, gwf_package_dict, is_newton):
-        blocks = original(self, sol_dataset, gwf_package_dict, is_newton)
+    def without_conductance_derivative(self, *args, **kwargs):
+        blocks = original(self, *args, **kwargs)
         for block in blocks:
             block["dterm"] = np.zeros_like(block["dterm"])
         return blocks
@@ -521,3 +536,65 @@ def test_conductance_sensitivity(function_tmpdir, status):
         assert composite["maw-1"]["cond"][iconn] == pytest.approx(
             finite_difference, rel=1.0e-3
         ), f"connection {iconn}"
+
+
+@pytest.mark.parametrize("measure", ["flow", "head"])
+@pytest.mark.parametrize("status", ["ACTIVE", "CONSTANT"])
+def test_constant_head_connection(function_tmpdir, status, measure):
+    """A connection in a constant-head cell matches a finite difference.
+
+    MODFLOW keeps the connection in the well's equation but reports no flow
+    through it.
+    """
+    layer = 1
+    i, j = MAW_CELL
+    head_cell = (0, 5, 3)
+    if measure == "flow":
+        entry = f"{layer + 1} {i + 1} {j + 1} maw-1 direct 1.0 -1.0e+30"
+    else:
+        entry = f"{head_cell[0] + 1} {head_cell[1] + 1} {head_cell[2] + 1} head "
+        entry += "direct 1.0 -1.0e+30"
+    kwargs = {"status": status, "constant_head_layer": layer}
+    composite = _solve_adjoint(
+        _build_model(function_tmpdir / "base", conductance=CONDUCTANCE, **kwargs),
+        entry,
+    )
+
+    def measured(**perturbed):
+        args = {"conductance": CONDUCTANCE, **kwargs, **perturbed}
+        ws = _build_model(function_tmpdir / "run", **args)
+        if measure == "flow":
+            return _connection_flux(ws, layer)
+        return _final_head(ws, head_cell)
+
+    def central(name, delta, value):
+        return (
+            measured(**{name: value + delta}) - measured(**{name: value - delta})
+        ) / (2.0 * delta)
+
+    checks = [
+        ("wel6_q", composite["wel6_q"][WELL_CELL], central("wel_rate", -1.0, WELL_RATE))
+    ]
+    if status == "ACTIVE":
+        checks.append(
+            ("rate", composite["maw-1"]["rate"][0], central("maw_rate", -5.0, -300.0))
+        )
+    else:
+        checks.append(
+            ("head", composite["maw-1"]["head"][0], central("maw_head", 0.02, -6.0))
+        )
+    for iconn in range(NLAY):
+        dc = 0.01 * CONDUCTANCE[iconn]
+        plus, minus = list(CONDUCTANCE), list(CONDUCTANCE)
+        plus[iconn] += dc
+        minus[iconn] -= dc
+        expected = (measured(conductance=plus) - measured(conductance=minus)) / (
+            2.0 * dc
+        )
+        checks.append((f"cond {iconn}", composite["maw-1"]["cond"][iconn], expected))
+
+    for name, actual, expected in checks:
+        assert actual == pytest.approx(expected, rel=1.0e-3, abs=1.0e-9), (
+            f"{status} well, {measure} measure, {name}: adjoint {actual:.6e}, "
+            f"finite difference {expected:.6e}"
+        )

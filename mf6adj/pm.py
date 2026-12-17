@@ -874,7 +874,16 @@ class PerfMeas:
             # the well's own equation is already a row of amat and only its
             # right-hand side is formed here. The rows sit after the aquifer's,
             # and the lake and reach rows border whatever they leave.
-            maw_blocks = self._maw.blocks(hdf[sol_key], gwf_package_dict, is_newton)
+            chd_nodelist = []
+            if "chd6" in gwf_package_dict:
+                for pname in gwf_package_dict["chd6"]:
+                    nodelist = list(hdf[sol_key][pname]["nodelist"][:] - 1)
+                    chd_nodelist.extend(nodelist)
+            chd_nodelist = np.array(chd_nodelist, dtype=int)
+
+            maw_blocks = self._maw.blocks(
+                hdf[sol_key], gwf_package_dict, is_newton, chd_nodelist
+            )
             rhs = np.concatenate((rhs, np.zeros(nsln - nnode)))
             unclaimed = set(range(nnode, nsln)) - self._maw.claimed_rows(maw_blocks)
             if unclaimed:
@@ -1363,12 +1372,6 @@ class PerfMeas:
             )
 
             # zero out the adj state for chd nodes
-            chd_nodelist = []
-            if "chd6" in gwf_package_dict:
-                for pname in gwf_package_dict["chd6"]:
-                    nodelist = list(hdf[sol_key][pname]["nodelist"][:] - 1)
-                    chd_nodelist.extend(nodelist)
-            chd_nodelist = np.array(chd_nodelist, dtype=int)
             lamb[chd_nodelist] = 0.0
 
             # zero out the adj state for dry cells, as for chd. Nothing flows

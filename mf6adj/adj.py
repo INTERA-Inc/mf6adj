@@ -939,6 +939,14 @@ class Mf6Adj:
                                         "SIMVALS", self._gwf_name, tag.upper()
                                     )
                                 )
+                                # the arrays are allocated for the most entries
+                                # the package can hold, and those past the ones
+                                # in force are left from an earlier period
+                                nodelist = nodelist[:nbound]
+                                bound = bound[:nbound]
+                                hcof = hcof[:nbound]
+                                rhs = rhs[:nbound]
+                                simvals = simvals[:nbound]
                                 bnd_attrs = {}
                                 if package_type in self._gwf_boundary_attr_dict:
                                     attrs = self._gwf_boundary_attr_dict[package_type]
@@ -953,7 +961,7 @@ class Mf6Adj:
                                                 self._gwf_name,
                                                 tag.upper(),
                                             )
-                                        )
+                                        )[:nbound]
                                         bnd_attrs[attr] = vals
                                         bound[:, i] = vals
 
@@ -965,7 +973,7 @@ class Mf6Adj:
                                         self._gwf.get_var_address(
                                             "STAGE", self._gwf_name, tag.upper()
                                         )
-                                    )
+                                    )[:nbound]
                                     bound[:, 0] = stage
                                     bound[:, 1] = -1.0 * hcof
 

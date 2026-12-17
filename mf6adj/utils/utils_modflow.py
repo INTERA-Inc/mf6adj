@@ -591,9 +591,10 @@ def _auxiliary_column(gwf_name, pak_name, gwf, nbound, column_name, default):
             )
         except Exception:
             continue
-        if auxvar.ndim != 2 or auxvar.shape[0] != nbound or auxvar.shape[1] < column:
+        if auxvar.ndim != 2 or auxvar.shape[0] < nbound or auxvar.shape[1] < column:
             continue
-        values = auxvar[:, column - 1]
+        # rows past the entries in force are left from an earlier period
+        values = auxvar[:nbound, column - 1]
         # a column of zeros everywhere is read as the array that was never
         # filled; for a multiplier that would apply nothing at all, and for a
         # drainage depth it is the same as having none

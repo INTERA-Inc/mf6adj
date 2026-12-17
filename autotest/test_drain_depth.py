@@ -11,8 +11,9 @@ finite difference, for a measure of the drain flow and of a head.
 Cases:
   - test_sensitivity : the head in the band near its bottom and its middle, with
                        a positive and a negative depth, with an auxiliary
-                       multiplier, with no conductance, below the band, and
-                       above it.
+                       multiplier, with no conductance, below the band,
+                       above it, and in a constant-head cell, where the drain
+                       carries no flow.
   - test_in_band     : each in-band case does sit inside the band.
   - test_scaling     : the stored scaling form, factor, and head derivative
                        match MODFLOW's terms, with the cubic form under Newton
@@ -44,26 +45,29 @@ mf6_bin, lib_name = mf6adj.get_conda_mf6_paths()
 NAME = "ddrn"
 NCOL = 10
 DRAIN = (0, 0, 0)
+CONSTANT_HEAD = (0, 0, NCOL - 1)
 WELL = (0, 0, 4)
 HEAD_CELL = (0, 0, 3)
 COND = 5.0
 RATE = -20.0
 
 # drain elevation, drainage depth, where the head sits against the band, and
-# the auxiliary multiplier, if any, and conductance
+# the auxiliary multiplier, if any, conductance, and cell
 CASES = {
-    "band_bottom": (7.6, 1.0, "in", None, COND),
-    "band_middle": (7.0, 1.0, "in", None, COND),
-    "band_negative_depth": (8.2, -1.0, "in", None, COND),
-    "band_multiplier": (7.0, 1.0, "in", 2.0, COND),
+    "band_bottom": (7.6, 1.0, "in", None, COND, DRAIN),
+    "band_middle": (7.0, 1.0, "in", None, COND, DRAIN),
+    "band_negative_depth": (8.2, -1.0, "in", None, COND, DRAIN),
+    "band_multiplier": (7.0, 1.0, "in", 2.0, COND, DRAIN),
     # no head term either, but the drain still has a conductance sensitivity
-    "band_no_cond": (9.5, -2.0, "in", None, 0.0),
-    "below_band": (8.5, 1.0, "below", None, COND),
-    "above_band": (5.0, 1.0, "above", None, COND),
+    "band_no_cond": (9.5, -2.0, "in", None, 0.0, DRAIN),
+    "below_band": (8.5, 1.0, "below", None, COND, DRAIN),
+    "above_band": (5.0, 1.0, "above", None, COND, DRAIN),
+    # MODFLOW forms no terms for a drain in a constant-head cell
+    "constant_head": (8.5, 1.0, "in", None, COND, CONSTANT_HEAD),
 }
 
 
-def _run(ws, elev, depth, mult=None, cond=COND, rate=RATE, newton=True):
+def _run(ws, elev, depth, mult=None, cond=COND, cell=DRAIN, rate=RATE, newton=True):
     """Run a steady-state model with a well and one drain with a depth."""
     ws = pl.Path(ws)
     if ws.exists():
@@ -94,12 +98,12 @@ def _run(ws, elev, depth, mult=None, cond=COND, rate=RATE, newton=True):
         auxdepthname="depth",
         auxmultname=None if mult is None else "mult",
         stress_period_data=[
-            [DRAIN, elev, cond, depth, *([] if mult is None else [mult])]
+            [cell, elev, cond, depth, *([] if mult is None else [mult])]
         ],
         pname="drn-1",
     )
     flopy.mf6.ModflowGwfchd(
-        gwf, stress_period_data=[[(0, 0, NCOL - 1), 9.0]], pname="chd-1"
+        gwf, stress_period_data=[[CONSTANT_HEAD, 9.0]], pname="chd-1"
     )
     flopy.mf6.ModflowGwfwel(gwf, stress_period_data=[[WELL, rate]], pname="wel-1")
     flopy.mf6.ModflowGwfoc(
@@ -123,8 +127,8 @@ def _head(ws, cell=HEAD_CELL):
     return float(flopy.utils.HeadFile(pl.Path(ws) / f"{NAME}.hds").get_data()[cell])
 
 
-def _solve(ws, measure):
-    k, i, j = DRAIN if measure == "flow" else HEAD_CELL
+def _solve(ws, measure, cell=DRAIN):
+    k, i, j = cell if measure == "flow" else HEAD_CELL
     pm_type = "drn-1" if measure == "flow" else "head"
     with open(pl.Path(ws) / "pm.dat", "w") as f:
         f.write("begin performance_measure pm\n")
@@ -142,8 +146,8 @@ def _solve(ws, measure):
 @pytest.mark.parametrize("case", CASES)
 def test_in_band(function_tmpdir, case):
     """Each case puts the head where it says, so the cases are not vacuous."""
-    elev, depth, where, mult, cond = CASES[case]
-    head = _head(_run(function_tmpdir, elev, depth, mult, cond), DRAIN)
+    elev, depth, where, mult, cond, cell = CASES[case]
+    head = _head(_run(function_tmpdir, elev, depth, mult, cond, cell), cell)
     bot, top = min(elev, elev + depth), max(elev, elev + depth)
     assert {"in": bot < head < top, "below": head < bot, "above": head > top}[where], (
         f"head {head:.4f} is not {where} the band from {bot} to {top}"
@@ -154,19 +158,19 @@ def test_in_band(function_tmpdir, case):
 @pytest.mark.parametrize("case", CASES)
 def test_sensitivity(function_tmpdir, case, measure):
     """The drain and well sensitivities match a finite difference."""
-    elev, depth, _, mult, cond = CASES[case]
-    base = _run(function_tmpdir / "base", elev, depth, mult, cond)
-    results = _solve(base, measure)
+    elev, depth, _, mult, cond, cell = CASES[case]
+    base = _run(function_tmpdir / "base", elev, depth, mult, cond, cell)
+    results = _solve(base, measure, cell)
 
     def measured(ws):
         return _drain_flow(ws) if measure == "flow" else _head(ws)
 
     for name, column, step, perturbed in (
-        ("drn-1_cond", DRAIN[2], 0.005, lambda d: {"cond": cond + d}),
-        ("drn-1_elev", DRAIN[2], 0.001, lambda d: {"elev": elev + d}),
+        ("drn-1_cond", cell[2], 0.005, lambda d: {"cond": cond + d}),
+        ("drn-1_elev", cell[2], 0.001, lambda d: {"elev": elev + d}),
         ("wel6_q", WELL[2], 0.01, lambda d: {"rate": RATE + d}),
     ):
-        args = {"elev": elev, "depth": depth, "mult": mult, "cond": cond}
+        args = {"elev": elev, "depth": depth, "mult": mult, "cond": cond, "cell": cell}
         plus = _run(function_tmpdir / "plus", **{**args, **perturbed(step)})
         if name == "drn-1_cond" and cond == 0.0:
             # MODFLOW refuses a negative conductance, so the difference is
@@ -192,7 +196,7 @@ def test_scaling(function_tmpdir, newton):
     Without Newton the adjoint is approximate, so the linear form is checked
     here rather than against a finite difference of the measure.
     """
-    elev, depth, _, mult, cond = CASES["band_multiplier"]
+    elev, depth, _, mult, cond, _ = CASES["band_multiplier"]
     ws = _run(function_tmpdir, elev, depth, mult, cond, newton=newton)
     _solve(ws, "head")
     with h5py.File(ws / "fwd.hd5", "r") as hf:

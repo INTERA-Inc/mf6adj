@@ -193,8 +193,8 @@ def lam_drhs_dbnd(
         always connected to the aquifer. A drain package may also give
         ``sp_dict["drndepth"]`` and ``sp_dict["icubic_scaling"]``.
     fixed_nodes : ndarray, optional
-        Zero-based nodes held at a constant head, where MODFLOW forms no
-        boundary terms, so a boundary there has no sensitivities.
+        Zero-based nodes held at a constant head, where MODFLOW ignores a
+        stress-package entry, so an entry there has no sensitivities.
 
     Returns
     -------
@@ -232,7 +232,7 @@ def lam_drhs_dbnd(
         )
     for i, (node, bound) in enumerate(zip(sp_dict["node"], sp_dict["bound"])):
         n = node - 1
-        # a boundary in a constant-head cell carries no flow
+        # MODFLOW ignores a stress-package entry in a constant-head cell
         if fixed[n]:
             continue
         # MODFLOW forms no head term where a drain is below its elevation or a

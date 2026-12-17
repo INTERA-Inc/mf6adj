@@ -10,11 +10,16 @@ finite difference, for a measure of the drain flow and of a head.
 
 Cases:
   - test_sensitivity : the head in the band near its bottom and its middle, with
-                       a positive and a negative depth, below the band, and
+                       a positive and a negative depth, with an auxiliary
+                       multiplier, with no conductance, below the band, and
                        above it.
   - test_in_band     : each in-band case does sit inside the band.
+  - test_scaling     : the stored scaling form, factor, and head derivative
+                       match MODFLOW's terms, with the cubic form under Newton
+                       and the linear one without.
   - test_no_newton_warns : without Newton the matrix lacks how the scaling
-                           follows the head, and that is reported.
+                           follows the head, and that is reported; under Newton
+                           it is not.
 """
 
 import pathlib as pl
@@ -22,6 +27,7 @@ import shutil
 import sys
 
 import flopy
+import h5py
 import numpy as np
 import pytest
 
@@ -30,6 +36,8 @@ try:
 except ImportError:
     sys.path.insert(0, str(pl.Path("../").resolve()))
     import mf6adj
+
+from mf6adj.packages.head_dependent import drain_depth_hcof, drain_depth_scaling
 
 mf6_bin, lib_name = mf6adj.get_conda_mf6_paths()
 
@@ -41,17 +49,21 @@ HEAD_CELL = (0, 0, 3)
 COND = 5.0
 RATE = -20.0
 
-# drain elevation and drainage depth, and where the head sits against the band
+# drain elevation, drainage depth, where the head sits against the band, and
+# the auxiliary multiplier, if any, and conductance
 CASES = {
-    "band_bottom": (7.6, 1.0, "in"),
-    "band_middle": (7.0, 1.0, "in"),
-    "band_negative_depth": (8.2, -1.0, "in"),
-    "below_band": (8.5, 1.0, "below"),
-    "above_band": (5.0, 1.0, "above"),
+    "band_bottom": (7.6, 1.0, "in", None, COND),
+    "band_middle": (7.0, 1.0, "in", None, COND),
+    "band_negative_depth": (8.2, -1.0, "in", None, COND),
+    "band_multiplier": (7.0, 1.0, "in", 2.0, COND),
+    # no head term either, but the drain still has a conductance sensitivity
+    "band_no_cond": (9.5, -2.0, "in", None, 0.0),
+    "below_band": (8.5, 1.0, "below", None, COND),
+    "above_band": (5.0, 1.0, "above", None, COND),
 }
 
 
-def _run(ws, elev, depth, cond=COND, rate=RATE, newton=True):
+def _run(ws, elev, depth, mult=None, cond=COND, rate=RATE, newton=True):
     """Run a steady-state model with a well and one drain with a depth."""
     ws = pl.Path(ws)
     if ws.exists():
@@ -75,11 +87,15 @@ def _run(ws, elev, depth, cond=COND, rate=RATE, newton=True):
     )
     flopy.mf6.ModflowGwfic(gwf, strt=9.0)
     flopy.mf6.ModflowGwfnpf(gwf, icelltype=0, k=10.0)
+    aux = ["depth"] if mult is None else ["depth", "mult"]
     flopy.mf6.ModflowGwfdrn(
         gwf,
-        auxiliary=["depth"],
+        auxiliary=aux,
         auxdepthname="depth",
-        stress_period_data=[[DRAIN, elev, cond, depth]],
+        auxmultname=None if mult is None else "mult",
+        stress_period_data=[
+            [DRAIN, elev, cond, depth, *([] if mult is None else [mult])]
+        ],
         pname="drn-1",
     )
     flopy.mf6.ModflowGwfchd(
@@ -126,8 +142,8 @@ def _solve(ws, measure):
 @pytest.mark.parametrize("case", CASES)
 def test_in_band(function_tmpdir, case):
     """Each case puts the head where it says, so the cases are not vacuous."""
-    elev, depth, where = CASES[case]
-    head = _head(_run(function_tmpdir, elev, depth), DRAIN)
+    elev, depth, where, mult, cond = CASES[case]
+    head = _head(_run(function_tmpdir, elev, depth, mult, cond), DRAIN)
     bot, top = min(elev, elev + depth), max(elev, elev + depth)
     assert {"in": bot < head < top, "below": head < bot, "above": head > top}[where], (
         f"head {head:.4f} is not {where} the band from {bot} to {top}"
@@ -138,21 +154,30 @@ def test_in_band(function_tmpdir, case):
 @pytest.mark.parametrize("case", CASES)
 def test_sensitivity(function_tmpdir, case, measure):
     """The drain and well sensitivities match a finite difference."""
-    elev, depth, _ = CASES[case]
-    results = _solve(_run(function_tmpdir / "base", elev, depth), measure)
+    elev, depth, _, mult, cond = CASES[case]
+    base = _run(function_tmpdir / "base", elev, depth, mult, cond)
+    results = _solve(base, measure)
 
     def measured(ws):
         return _drain_flow(ws) if measure == "flow" else _head(ws)
 
     for name, column, step, perturbed in (
-        ("drn-1_cond", DRAIN[2], 0.005, lambda d: {"cond": COND + d}),
+        ("drn-1_cond", DRAIN[2], 0.005, lambda d: {"cond": cond + d}),
         ("drn-1_elev", DRAIN[2], 0.001, lambda d: {"elev": elev + d}),
         ("wel6_q", WELL[2], 0.01, lambda d: {"rate": RATE + d}),
     ):
-        args = {"elev": elev, "depth": depth}
+        args = {"elev": elev, "depth": depth, "mult": mult, "cond": cond}
         plus = _run(function_tmpdir / "plus", **{**args, **perturbed(step)})
-        minus = _run(function_tmpdir / "minus", **{**args, **perturbed(-step)})
-        expected = (measured(plus) - measured(minus)) / (2.0 * step)
+        if name == "drn-1_cond" and cond == 0.0:
+            # MODFLOW refuses a negative conductance, so the difference is
+            # taken to one side, to second order
+            twice = _run(function_tmpdir / "twice", **{**args, **perturbed(2 * step)})
+            expected = (
+                -3.0 * measured(base) + 4.0 * measured(plus) - measured(twice)
+            ) / (2.0 * step)
+        else:
+            minus = _run(function_tmpdir / "minus", **{**args, **perturbed(-step)})
+            expected = (measured(plus) - measured(minus)) / (2.0 * step)
         actual = float(results[name].to_numpy().ravel()[column])
         assert np.isclose(actual, expected, rtol=1.0e-5, atol=1.0e-9), (
             f"{case}, {measure} measure, {name}: adjoint {actual:.6e}, "
@@ -160,11 +185,50 @@ def test_sensitivity(function_tmpdir, case, measure):
         )
 
 
-def test_no_newton_warns(function_tmpdir, caplog):
-    """Without Newton the matrix lacks the scaling's head term, and that is reported."""
-    elev, depth, _ = CASES["band_middle"]
-    ws = _run(function_tmpdir, elev, depth, newton=False)
+@pytest.mark.parametrize("newton", [True, False])
+def test_scaling(function_tmpdir, newton):
+    """The stored form, factor, and head derivative match MODFLOW's terms.
+
+    Without Newton the adjoint is approximate, so the linear form is checked
+    here rather than against a finite difference of the measure.
+    """
+    elev, depth, _, mult, cond = CASES["band_multiplier"]
+    ws = _run(function_tmpdir, elev, depth, mult, cond, newton=newton)
     _solve(ws, "head")
-    assert any("drainage depth" in record.message for record in caplog.records), (
-        "the drain with a drainage depth was not reported"
+    with h5py.File(ws / "fwd.hd5", "r") as hf:
+        group = hf["solution_kper:00000_kstp:00000"]["drn-1"]
+        head = hf["solution_kper:00000_kstp:00000"]["head"][:]
+        cubic = bool(group["icubic_scaling"][0])
+        assert cubic == newton, "the stored scaling form is not MODFLOW's"
+        hcof = group["hcof"][:]
+        node = group["nodelist"][0] - 1
+        cond_applied = cond * mult
+
+        def flow(h):
+            bot, factor, _ = drain_depth_scaling(h, elev, depth, cubic)
+            return factor * cond_applied * (bot - h)
+
+        _, factor, _ = drain_depth_scaling(head[node], elev, depth, cubic)
+        assert np.isclose(-hcof[0], factor * cond_applied, rtol=1.0e-12), (
+            f"scaling factor {factor:.12f} does not reproduce MODFLOW's hcof"
+        )
+        dh = 1.0e-6
+        expected = (flow(head[node] + dh) - flow(head[node] - dh)) / (2.0 * dh)
+        actual = drain_depth_hcof(group, hcof, head)[0]
+        assert np.isclose(actual, expected, rtol=1.0e-7), (
+            f"head derivative {actual:.10e}, central difference {expected:.10e}"
+        )
+
+
+@pytest.mark.parametrize("newton", [True, False])
+def test_no_newton_warns(function_tmpdir, caplog, newton):
+    """Only without Newton is the drain reported as approximate."""
+    elev, depth, *_ = CASES["band_middle"]
+    ws = _run(function_tmpdir, elev, depth, newton=newton)
+    _solve(ws, "head")
+    warned = any("drainage depth" in record.message for record in caplog.records)
+    assert warned != newton, (
+        "an exact model was reported as approximate"
+        if newton
+        else "the drain with a drainage depth was not reported"
     )

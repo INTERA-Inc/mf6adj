@@ -1564,7 +1564,12 @@ class PerfMeas:
                             if pfr.kperkstp == kk and pfr.pm_type == pname
                         }
                         sens_level, sens_cond = head_dependent.lam_drhs_dbnd(
-                            lamb, head, sp_bnd_dict, direct_weights, ptype
+                            lamb,
+                            head,
+                            sp_bnd_dict,
+                            direct_weights,
+                            ptype,
+                            chd_nodelist,
                         )
                         comp_bnd_results[pname + "_" + bnd_dict[ptype][0]] += (
                             sens_level * w

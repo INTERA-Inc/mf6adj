@@ -165,6 +165,7 @@ def lam_drhs_dbnd(
     sp_dict: dict,
     direct_weights: dict,
     ptype: str | None = None,
+    fixed_nodes: np.ndarray | None = None,
 ) -> tuple[np.ndarray, np.ndarray]:
     """Return adjoint-weighted derivatives with respect to boundary terms.
 
@@ -191,6 +192,9 @@ def lam_drhs_dbnd(
         Package type, ``"drn6"`` or ``"riv6"`` where the boundary is not
         always connected to the aquifer. A drain package may also give
         ``sp_dict["drndepth"]`` and ``sp_dict["icubic_scaling"]``.
+    fixed_nodes : ndarray, optional
+        Zero-based nodes held at a constant head, where MODFLOW forms no
+        boundary terms, so a boundary there has no sensitivities.
 
     Returns
     -------
@@ -210,6 +214,9 @@ def lam_drhs_dbnd(
     auxmult = sp_dict.get("auxmult")
     hcof = sp_dict.get("hcof")
     rhs = sp_dict.get("rhs")
+    fixed = np.zeros(lamb.shape, dtype=bool)
+    if fixed_nodes is not None:
+        fixed[fixed_nodes] = True
     depth = sp_dict.get("drndepth") if ptype == "drn6" else None
     if depth is not None:
         _add_drain_depth_terms(
@@ -221,9 +228,13 @@ def lam_drhs_dbnd(
             auxmult,
             result_head,
             result_cond,
+            fixed,
         )
     for i, (node, bound) in enumerate(zip(sp_dict["node"], sp_dict["bound"])):
         n = node - 1
+        # a boundary in a constant-head cell carries no flow
+        if fixed[n]:
+            continue
         # MODFLOW forms no head term where a drain is below its elevation or a
         # river is above a head below its bottom. The drain then carries no
         # flow, so its values have no effect, and the river leaks at a rate set
@@ -273,7 +284,15 @@ def lam_drhs_dbnd(
 
 
 def _add_drain_depth_terms(
-    lamb, head, sp_dict, direct_weights, depth, auxmult, result_head, result_cond
+    lamb,
+    head,
+    sp_dict,
+    direct_weights,
+    depth,
+    auxmult,
+    result_head,
+    result_cond,
+    fixed,
 ):
     """Add the sensitivities of the drains with a drainage depth.
 
@@ -281,7 +300,7 @@ def _add_drain_depth_terms(
     elevation less the head, and the factor's interval moves with the
     elevation. The drains are formed together, since a package can hold many.
     """
-    with_depth = depth != 0.0
+    with_depth = (depth != 0.0) & ~fixed[np.asarray(sp_dict["node"]) - 1]
     if not np.any(with_depth):
         return
     nodes = np.asarray(sp_dict["node"])[with_depth] - 1

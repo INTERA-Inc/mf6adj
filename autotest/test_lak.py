@@ -44,6 +44,8 @@ Cases:
                       reproduces a finite-difference total derivative.
   - open_constant   : the stage sensitivity of a constant-stage lake carries
                       the same terms.
+  - dried_open_lake : a lake dried to the bottom of its connections is named in
+                      the conditioning report rather than stopping the run.
 """
 
 import pathlib as pl
@@ -1509,6 +1511,7 @@ def _build_open_lake(
     edge_head=1.0,
     raised_cell=None,
     constant_stage=None,
+    vertical=True,
 ):
     """Build and solve a lake that sits in the top layer rather than on it."""
     ws = pl.Path(ws)
@@ -1561,8 +1564,9 @@ def _build_open_lake(
     if horizontal:
         for cell in _open_lake_neighbors():
             conn.append([0, len(conn), cell, "horizontal", 0.5, 0.0, 0.0, 100.0, 100.0])
-    for _, i, j in OPEN_LAKE:
-        conn.append([0, len(conn), (1, i, j), "vertical", 0.1, 0.0, 0.0, 0.0, 0.0])
+    if vertical:
+        for _, i, j in OPEN_LAKE:
+            conn.append([0, len(conn), (1, i, j), "vertical", 0.1, 0.0, 0.0, 0.0, 0.0])
     if constant_stage is not None:
         perioddata = [[0, "status", "constant"], [0, "stage", constant_stage]]
     elif inflow is not None:
@@ -1659,3 +1663,25 @@ def test_open_lake_constant_stage(function_tmpdir, case, measure):
         f"adjoint {adjoint:.6e} does not match the finite-difference "
         f"derivative {finite_difference:.6e}"
     )
+
+
+def test_dried_open_lake_is_reported(function_tmpdir):
+    """A lake dried to the bottom of its connections is reported, not fatal.
+
+    A lake with horizontal connections only has no storage, and at the bottom
+    of its connections its conductance no longer follows the stage, so its row
+    of the matrix has almost no diagonal. The report names that row as the
+    lake's equation, which sits past the cells of the grid.
+    """
+    ws, _ = _build_open_lake(
+        function_tmpdir / "dry",
+        -300.0,
+        "head",
+        horizontal=True,
+        convertible=True,
+        newton=False,
+        vertical=False,
+        evaporation=0.05,
+    )
+    log = "".join(path.read_text() for path in ws.glob("*.log"))
+    assert "advanced package equation 1" in log, "the dried lake row was not named"

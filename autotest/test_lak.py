@@ -38,6 +38,12 @@ Cases:
                       on a structured one.
   - disu            : a lake on an unstructured grid reproduces a
                       finite-difference total derivative.
+  - open_lake       : a lake whose conductance or storage follows its stage -
+                      horizontal connections into convertible cells, losing and
+                      gaining, a surface depression, a cell above the stage -
+                      reproduces a finite-difference total derivative.
+  - open_constant   : the stage sensitivity of a constant-stage lake carries
+                      the same terms.
 """
 
 import pathlib as pl
@@ -1435,5 +1441,221 @@ def test_disu_lake(function_tmpdir):
 
     assert np.isclose(adjoint, finite_difference, rtol=1e-3), (
         f"adjoint {adjoint:.6e} does not match the finite-difference total "
+        f"derivative {finite_difference:.6e}"
+    )
+
+
+OPEN_SHAPE = (2, 9, 9)
+OPEN_LAKE = [(0, i, j) for i in (3, 4, 5) for j in (3, 4, 5)]
+OPEN_WELL = (0, 7, 7)
+OPEN_OBS = (0, 4, 6)
+
+# the variants of the open lake: whether it reaches the aquifer sideways, the
+# top layer converts, the vertical connections have a surface depression, the
+# run is steady or has more than one time step, the lake is fed by a specified
+# inflow rather than rain or drained by evaporation and gains from an aquifer
+# held higher, and one cell it covers sits above its stage
+OPEN_CASES = {
+    "horizontal": {"horizontal": True, "convertible": True},
+    "horizontal_gaining": {
+        "horizontal": True,
+        "convertible": True,
+        "edge_head": 9.0,
+        "evaporation": 0.05,
+    },
+    "surface_depression": {"surfdep": 10.0},
+    "surface_depression_picard": {"surfdep": 10.0, "newton": False},
+    "surface_depression_steady": {"surfdep": 10.0, "steady": True, "inflow": 3000.0},
+    "surface_depression_two_steps": {"surfdep": 10.0, "nstp": 2},
+    "raised_cell": {"raised_cell": (3, 3)},
+}
+
+
+def _open_lake_neighbors():
+    """Return the layer-1 cells beside the open lake."""
+    lake = set(OPEN_LAKE)
+    cells = []
+    for k, i, j in OPEN_LAKE:
+        for di, dj in ((-1, 0), (1, 0), (0, -1), (0, 1)):
+            cell = (k, i + di, j + dj)
+            if cell not in lake:
+                cells.append(cell)
+    return cells
+
+
+def _write_last_step_adj(ws, cells, pm_type, nstp):
+    """Write a direct performance measure at the last time step."""
+    path = pl.Path(ws) / "test.adj"
+    with open(path, "w") as f:
+        f.write("begin performance_measure pm\n")
+        for k, i, j in cells:
+            f.write(f"1 {nstp} {k + 1} {i + 1} {j + 1} {pm_type} direct 1.0 -1.0e+30\n")
+        f.write("end performance_measure\n")
+    return path
+
+
+def _build_open_lake(
+    ws,
+    rate,
+    measure,
+    horizontal=False,
+    convertible=False,
+    surfdep=0.0,
+    newton=True,
+    steady=False,
+    nstp=1,
+    inflow=None,
+    evaporation=None,
+    edge_head=1.0,
+    raised_cell=None,
+    constant_stage=None,
+):
+    """Build and solve a lake that sits in the top layer rather than on it."""
+    ws = pl.Path(ws)
+    if ws.exists():
+        shutil.rmtree(ws)
+    nlay, nrow, ncol = OPEN_SHAPE
+    sim = flopy.mf6.MFSimulation(sim_name="lk", sim_ws=str(ws), exe_name=str(mf6_bin))
+    flopy.mf6.ModflowTdis(sim, nper=1, perioddata=[(10.0, nstp, 1.0)])
+    flopy.mf6.ModflowIms(
+        sim,
+        outer_dvclose=1e-12,
+        inner_dvclose=1e-13,
+        outer_maximum=500,
+        inner_maximum=300,
+        linear_acceleration="bicgstab",
+    )
+    options = {"newtonoptions": "under_relaxation"} if newton else {}
+    gwf = flopy.mf6.ModflowGwf(sim, modelname="lk", save_flows=True, **options)
+    idomain = np.ones(OPEN_SHAPE, dtype=int)
+    for cell in OPEN_LAKE:
+        idomain[cell] = 0
+    botm = np.array([np.zeros((nrow, ncol)), np.full((nrow, ncol), -10.0)])
+    if raised_cell is not None:
+        botm[0][raised_cell] = 9.0
+    flopy.mf6.ModflowGwfdis(
+        gwf,
+        nlay=nlay,
+        nrow=nrow,
+        ncol=ncol,
+        delr=100.0,
+        delc=100.0,
+        top=10.0,
+        botm=botm,
+        idomain=idomain,
+    )
+    flopy.mf6.ModflowGwfic(gwf, strt=5.0)
+    icelltype = [1, 0] if convertible else 0
+    flopy.mf6.ModflowGwfnpf(gwf, k=10.0, k33=1.0, icelltype=icelltype)
+    storage = {"steady_state": {0: True}} if steady else {"transient": {0: True}}
+    flopy.mf6.ModflowGwfsto(gwf, ss=1e-5, sy=0.2, iconvert=icelltype, **storage)
+    spd = []
+    for k in range(nlay):
+        for i in range(nrow):
+            spd.append([(k, i, 0), edge_head, 1000.0])
+            spd.append([(k, i, ncol - 1), edge_head - 1.0, 1000.0])
+    flopy.mf6.ModflowGwfghb(gwf, stress_period_data=spd, pname="ghb-edge")
+    flopy.mf6.ModflowGwfwel(gwf, stress_period_data=[[OPEN_WELL, rate]], pname="wel-1")
+
+    conn = []
+    if horizontal:
+        for cell in _open_lake_neighbors():
+            conn.append([0, len(conn), cell, "horizontal", 0.5, 0.0, 0.0, 100.0, 100.0])
+    for _, i, j in OPEN_LAKE:
+        conn.append([0, len(conn), (1, i, j), "vertical", 0.1, 0.0, 0.0, 0.0, 0.0])
+    if constant_stage is not None:
+        perioddata = [[0, "status", "constant"], [0, "stage", constant_stage]]
+    elif inflow is not None:
+        perioddata = [[0, "inflow", inflow]]
+    elif evaporation is not None:
+        perioddata = [[0, "evaporation", evaporation]]
+    else:
+        perioddata = [[0, "rainfall", 0.3]]
+    flopy.mf6.ModflowGwflak(
+        gwf,
+        nlakes=1,
+        noutlets=0,
+        ntables=0,
+        surfdep=surfdep,
+        packagedata=[[0, 5.0 if constant_stage is None else constant_stage, len(conn)]],
+        connectiondata=conn,
+        perioddata={0: perioddata},
+        pname="lak-1",
+    )
+    flopy.mf6.ModflowGwfoc(gwf, head_filerecord="lk.hds", saverecord=[("HEAD", "ALL")])
+    sim.write_simulation(silent=True)
+    success, buff = sim.run_simulation(silent=True)
+    assert success, "\n".join(buff[-12:])
+
+    if measure == "flux":
+        # the connections along the north side only, since a steady lake fed a
+        # fixed inflow passes the whole of it to the aquifer
+        north = [n for n, row in enumerate(conn) if row[2][1] <= OPEN_LAKE[0][1]]
+        _solve(ws, _write_last_step_adj(ws, [conn[n][2] for n in north], "lak-1", nstp))
+        path = sorted(ws.glob("lk_*.hd5"))[-1]
+        with h5py.File(path, "r") as hf:
+            key = [k for k in hf if k.startswith("solution_")][-1]
+            simvals = hf[key]["lak-1"]["simvals"][:]
+        return ws, float(simvals[north].sum())
+    _solve(ws, _write_last_step_adj(ws, [OPEN_OBS], "head", nstp))
+    return ws, float(flopy.utils.HeadFile(ws / "lk.hds").get_data()[OPEN_OBS])
+
+
+@pytest.mark.parametrize("measure", ["flux", "head"])
+@pytest.mark.parametrize("case", list(OPEN_CASES))
+def test_open_lake(function_tmpdir, case, measure):
+    """A lake whose conductance or storage follows its stage matches the total
+    derivative.
+
+    A connection's conductance is the saturated fraction of the interval it
+    covers times its saturated conductance, taken at a value set by the stage
+    and the head, and the lake stores water and catches rain over the part of
+    each vertical connection that is wet.
+    """
+    dq = 1.0
+    kwargs = OPEN_CASES[case]
+    ws, _ = _build_open_lake(function_tmpdir / "base", -300.0, measure, **kwargs)
+    _, plus = _build_open_lake(function_tmpdir / "plus", -300.0 + dq, measure, **kwargs)
+    _, minus = _build_open_lake(
+        function_tmpdir / "minus", -300.0 - dq, measure, **kwargs
+    )
+    finite_difference = (plus - minus) / (2.0 * dq)
+
+    with h5py.File(ws / "adjoint_solution_pm.hd5", "r") as hf:
+        adjoint = float(hf["composite"]["wel6_q"][OPEN_WELL])
+
+    assert np.isclose(adjoint, finite_difference, rtol=1e-4), (
+        f"adjoint {adjoint:.6e} does not match the finite-difference total "
+        f"derivative {finite_difference:.6e}"
+    )
+
+
+@pytest.mark.parametrize("measure", ["flux", "head"])
+@pytest.mark.parametrize("case", ["horizontal", "surface_depression"])
+def test_open_lake_constant_stage(function_tmpdir, case, measure):
+    """The stage sensitivity of a constant-stage lake carries its conductance.
+
+    The sensitivities over the cells the lake connects to sum to the derivative
+    of the measure with respect to the stage.
+    """
+    stage, ds = 7.0, 0.01
+    kwargs = OPEN_CASES[case]
+
+    def run(name, value):
+        return _build_open_lake(
+            function_tmpdir / name, -300.0, measure, constant_stage=value, **kwargs
+        )
+
+    ws, _ = run("base", stage)
+    _, plus = run("plus", stage + ds)
+    _, minus = run("minus", stage - ds)
+    finite_difference = (plus - minus) / (2.0 * ds)
+
+    with h5py.File(ws / "adjoint_solution_pm.hd5", "r") as hf:
+        values = hf["composite"]["lak-1_stage"][()]
+    adjoint = float(np.where(np.abs(values) < 1.0e20, values, 0.0).sum())
+
+    assert np.isclose(adjoint, finite_difference, rtol=1e-4), (
+        f"adjoint {adjoint:.6e} does not match the finite-difference "
         f"derivative {finite_difference:.6e}"
     )

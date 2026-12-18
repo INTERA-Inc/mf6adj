@@ -22,6 +22,7 @@ from scipy.sparse.linalg import (
 )
 
 from .advanced_packages import LakeCoupling, MawCoupling, SfrCoupling
+from .advanced_packages import lake as lake_terms
 from .packages import head_dependent, hfb, npf, recharge, well
 from .packages.head_dependent import (
     DRAIN_CORNER_TOL,
@@ -884,6 +885,14 @@ class PerfMeas:
                     chd_nodelist.extend(nodelist)
             chd_nodelist = np.array(chd_nodelist, dtype=int)
 
+            # the part of a lake exchange that follows the head through the
+            # connection conductance, where the matrix does not hold it
+            lake_diagonal = lake_terms.matrix_head_terms(
+                hdf[sol_key], gwf_package_dict, amat.shape[0], chd_nodelist
+            )
+            if lake_diagonal.any():
+                amat = (amat + sparse.diags(lake_diagonal)).tocsr()
+
             maw_blocks = self._maw.blocks(
                 hdf[sol_key], gwf_package_dict, is_newton, chd_nodelist
             )
@@ -1559,6 +1568,9 @@ class PerfMeas:
                         if "hcof" in group:
                             sp_bnd_dict["hcof"] = group["hcof"][:]
                             sp_bnd_dict["rhs"] = group["rhs"][:]
+                        slope = lake_terms.level_slope(group)
+                        if slope is not None:
+                            sp_bnd_dict["level_slope"] = slope
                         if "drndepth" in group:
                             sp_bnd_dict["drndepth"] = group["drndepth"][:]
                             sp_bnd_dict["icubic_scaling"] = int(
@@ -1841,6 +1853,8 @@ class PerfMeas:
                         )
                     # a drain's drainage-depth scaling follows the head too
                     hcof = drain_depth_hcof(sol_dataset[pfr.pm_type], hcof, head)
+                    # and a lake's conductance follows the head
+                    hcof = lake_terms.measure_hcof(sol_dataset[pfr.pm_type], hcof)
                     # A cell can carry more than one boundary from the same
                     # package - a lake connected both vertically and
                     # horizontally to it - and the measure sums the flow through

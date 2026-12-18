@@ -132,7 +132,8 @@ def cellid(node: int, nodeuser=None, grid_shape=None) -> str:
     -------
     str
         One-based cell identifier. A row past the grid is the equation of an
-        advanced package, a lake stage or a reach stage, and is named as such.
+        advanced package, a multi-aquifer well, a lake, or a reach, and is
+        named as such.
     """
     node = int(node)
     if nodeuser is not None:

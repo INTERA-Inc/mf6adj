@@ -147,7 +147,9 @@ def conductance_terms(gwf, gwf_name, value, stage, ictype, top, bot) -> tuple:
         at or above the bottom of the connection, so the exchange follows it.
     """
     nconn = stage.shape[0]
-    node = value("GWFCONN")[:nconn] - 1
+    # the package node list holds each connection's cell in every release,
+    # where the connection array was renamed
+    node = value("NODELIST")[:nconn] - 1
     head = gwf.get_value(gwf.get_var_address("X", gwf_name))[node]
     satcond = value("SATCOND")[:nconn]
     icelltype = gwf.get_value(gwf.get_var_address("ICELLTYPE", gwf_name, "NPF"))

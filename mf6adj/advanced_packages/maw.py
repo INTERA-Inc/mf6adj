@@ -239,7 +239,9 @@ class MawCoupling:
                 "sensitivity is approximate."
             )
 
-    def blocks(self, sol_dataset, gwf_package_dict, is_newton=True) -> list:
+    def blocks(
+        self, sol_dataset, gwf_package_dict, is_newton=True, fixed_nodes=None
+    ) -> list:
         """Return the wells and the terms coupling them to the aquifer.
 
         Parameters
@@ -250,6 +252,8 @@ class MawCoupling:
             Mapping of package types to package names.
         is_newton : bool, optional
             Whether the flow model used the Newton-Raphson formulation.
+        fixed_nodes : ndarray, optional
+            Zero-based nodes held at a constant head.
 
         Returns
         -------
@@ -269,10 +273,18 @@ class MawCoupling:
 
                 self._warn_once(pname, grp, is_newton)
 
+                node = grp["nodelist"][:] - 1
                 found.append(
                     {
                         "name": pname,
-                        "node": grp["nodelist"][:] - 1,
+                        "node": node,
+                        # MODFLOW keeps a connection in a constant-head cell in
+                        # the well's equation, but reports no flow through it
+                        "fixed": (
+                            np.zeros(node.shape, dtype=bool)
+                            if fixed_nodes is None
+                            else np.isin(node, fixed_nodes)
+                        ),
                         "cond": grp["well_cond"][:],
                         "area": grp["well_area"][:],
                         "dterm": grp["well_dterm"][:],
@@ -325,7 +337,7 @@ class MawCoupling:
                 continue
             for iconn in range(block["node"].shape[0]):
                 node = int(block["node"][iconn])
-                if node not in weights:
+                if node not in weights or block["fixed"][iconn]:
                     continue
                 key = (block["name"], int(block["well_of_conn"][iconn]))
                 value = float(block["cond"][iconn])
@@ -354,7 +366,11 @@ class MawCoupling:
                 continue
             for iconn in range(block["node"].shape[0]):
                 node = int(block["node"][iconn])
-                if node not in weights or block["maw_upstream"][iconn]:
+                if (
+                    node not in weights
+                    or block["maw_upstream"][iconn]
+                    or block["fixed"][iconn]
+                ):
                     continue
                 result[node] -= weights[node] * float(block["dterm"][iconn])
         return result
@@ -439,10 +455,16 @@ class MawCoupling:
                 # a well whose head is held or is inactive has no equation for
                 # the connection to enter, so only the cell it reaches responds
                 well = state[iwell] if block["free"][iwell] else 0.0
+                # a cell held at a constant head has no equation, and the
+                # flow MODFLOW reports through its connection is zero
+                if block["fixed"][iconn]:
+                    aquifer, weight = 0.0, 0.0
+                else:
+                    aquifer, weight = lamb[node], weights.get(node, 0.0)
                 # the conductance a user gives is scaled by the saturated
                 # fraction of the screen before MODFLOW uses it
                 cond[iconn] = float(block["sat"][iconn]) * (
-                    (lamb[node] - well + weights.get(node, 0.0)) * drop
+                    (aquifer - well + weight) * drop
                 )
             result[block["name"]] = {
                 "well": np.arange(block["row"].shape[0]) + 1,

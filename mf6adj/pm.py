@@ -877,6 +877,9 @@ class PerfMeas:
             chd_nodelist = []
             if "chd6" in gwf_package_dict:
                 for pname in gwf_package_dict["chd6"]:
+                    # a package with no entries at this step has no group
+                    if pname not in hdf[sol_key]:
+                        continue
                     nodelist = list(hdf[sol_key][pname]["nodelist"][:] - 1)
                     chd_nodelist.extend(nodelist)
             chd_nodelist = np.array(chd_nodelist, dtype=int)
@@ -1818,6 +1821,10 @@ class PerfMeas:
                     dfdh[pfr.inode] = 2.0 * pfr.weight * (head[pfr.inode] - pfr.obsval)
             else:
                 # Handle non-head types with caching
+                # a package with no entries at this step has no group, and
+                # exchanges nothing for the measure to follow
+                if pfr.pm_type not in sol_dataset:
+                    continue
                 if pfr.pm_type not in cached_maps:
                     hcof = sol_dataset[pfr.pm_type]["hcof"][:]
                     nodes = sol_dataset[pfr.pm_type]["nodelist"][:] - 1

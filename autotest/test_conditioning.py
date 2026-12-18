@@ -544,6 +544,11 @@ def test_a_row_is_named_as_the_model_names_it():
     assert cellid(2, nodeuser, (2, 10)) == "layer 2, cell 4"
     assert cellid(2, nodeuser, None) == "node 14"
 
+    # a row past the grid is the equation of a lake or a reach
+    expected = "advanced package equation 2 (matrix row 5)"
+    assert cellid(4, nodeuser, (2, 10)) == expected
+    assert cellid(21, None, (2, 10)) == "advanced package equation 2 (matrix row 22)"
+
 
 def test_the_log_file_is_written_unless_it_is_refused(function_tmpdir):
     """A run writes a log file, keeps what an earlier one wrote, and can be

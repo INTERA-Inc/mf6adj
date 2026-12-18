@@ -10,6 +10,13 @@ import numpy as np
 import scipy.sparse as sparse
 
 from ..utils.utils_modflow import get_input_context_address, has_input_context
+from .maw import saturation_derivative
+
+# MODFLOW 6 treats a connection interval thinner than this as having none
+DPREC = 2.220446049250313e-16
+
+# the smoothing fraction MODFLOW 6 rounds the lake saturation over
+SATURATION_EPS = 1.0e-6
 
 # Depth over an outlet invert below this is treated as no flow, because
 # MODFLOW 6 smooths the rating curve to zero there and the derivative of that
@@ -51,6 +58,134 @@ def table_slope(stage, stages, values) -> float:
     if span <= 0.0:
         return 0.0
     return float((values[irow + 1] - values[irow]) / span)
+
+
+def quadratic_saturation(top, bot, x, eps) -> np.ndarray:
+    """Return the smoothed saturated fraction MODFLOW 6 takes over an interval.
+
+    An interval of no thickness is fully saturated at or above its bottom.
+    """
+    thickness = np.asarray(top - bot, dtype=float)
+    over = np.divide(
+        x - bot, thickness, out=np.zeros_like(thickness), where=thickness > 0.0
+    )
+    fraction = np.clip(over, 0.0, 1.0)
+    scale = 1.0 / (1.0 - eps)
+    sat = scale * fraction + 0.5 * (1.0 - scale)
+    sat = np.where(fraction < eps, scale * 0.5 * fraction**2 / eps, sat)
+    remaining = 1.0 - fraction
+    sat = np.where(fraction >= 1.0 - eps, 1.0 - scale * 0.5 * remaining**2 / eps, sat)
+    sat = np.where(fraction >= 1.0, 1.0, sat)
+    return np.where(thickness > 0.0, sat, (x >= bot).astype(float))
+
+
+def surface_slopes(stage, sarea, top, bot, idx) -> tuple:
+    """Return the slopes of each lake's volume and surface area with stage.
+
+    Parameters
+    ----------
+    stage : ndarray
+        Stage of each lake.
+    sarea : ndarray
+        Surface area of each connection; zero for all but vertical ones.
+    top, bot : ndarray
+        Top and bottom of each connection's interval.
+    idx : ndarray
+        Zero-based pointer from each lake to its first connection.
+
+    Returns
+    -------
+    tuple[ndarray, ndarray]
+        Slope of volume and slope of surface area, for each lake.
+    """
+    nlakes = stage.shape[0]
+    dvds = np.zeros(nlakes)
+    dsads = np.zeros(nlakes)
+    for ilak in range(nlakes):
+        conns = slice(idx[ilak], idx[ilak + 1])
+        s = stage[ilak]
+        sat = quadratic_saturation(top[conns], bot[conns], s, SATURATION_EPS)
+        dsat = saturation_derivative(top[conns], bot[conns], s, SATURATION_EPS)
+        # MODFLOW stores nothing over a connection below its bottom
+        slope = np.where(
+            s >= bot[conns], sarea[conns] * (dsat * (s - bot[conns]) + sat), 0.0
+        )
+        dvds[ilak] = slope.sum()
+        dsads[ilak] = (sarea[conns] * dsat).sum()
+    return dvds, dsads
+
+
+def conductance_terms(gwf, gwf_name, value, stage, ictype, top, bot) -> tuple:
+    """Return how each connection's exchange follows its conductance.
+
+    A connection's conductance is the saturated fraction of the interval it
+    covers times its saturated conductance, and MODFLOW takes that fraction at
+    a value set by the stage and the head, so the exchange follows both through
+    the conductance as well as through their difference. This is the first
+    part, for the flow into the aquifer.
+
+    Parameters
+    ----------
+    gwf : modflowapi.ModflowApi
+        MODFLOW 6 groundwater-flow instance.
+    gwf_name : str
+        Name of the groundwater-flow model.
+    value : callable
+        Returns a copy of a lake package variable by name.
+    stage : ndarray
+        Stage of the lake each connection belongs to.
+    ictype : ndarray
+        Connection type: 0 vertical, 1 horizontal, 2 and 3 embedded.
+    top, bot : ndarray
+        Top and bottom of each connection's interval.
+
+    Returns
+    -------
+    tuple[ndarray, ndarray, ndarray]
+        The conductance derivative times the stage less the head, with respect
+        to the stage and with respect to the head, and one where the stage is
+        at or above the bottom of the connection, so the exchange follows it.
+    """
+    nconn = stage.shape[0]
+    # the package node list holds each connection's cell in every release,
+    # where the connection array was renamed
+    node = value("NODELIST")[:nconn] - 1
+    head = gwf.get_value(gwf.get_var_address("X", gwf_name))[node]
+    satcond = value("SATCOND")[:nconn]
+    icelltype = gwf.get_value(gwf.get_var_address("ICELLTYPE", gwf_name, "NPF"))
+
+    # the value the saturated fraction is taken at, each side capped at the
+    # top of the interval
+    capped_stage = np.minimum(stage, top)
+    capped_head = np.minimum(head, top)
+    stage_below = (stage < top).astype(float)
+    head_below = (head < top).astype(float)
+    if int(value("IGWHCOPT")[0]) > 0:
+        x = capped_head
+        dxds = np.zeros(nconn)
+        dxdh = head_below
+    elif int(value("INEWTON")[0]) != 0:
+        x = np.maximum(capped_stage, capped_head)
+        upstream_lake = capped_stage >= capped_head
+        dxds = np.where(upstream_lake, stage_below, 0.0)
+        dxdh = np.where(upstream_lake, 0.0, head_below)
+    else:
+        x = 0.5 * (capped_stage + capped_head)
+        dxds = 0.5 * stage_below
+        dxdh = 0.5 * head_below
+
+    # MODFLOW uses the full conductance for a vertical connection with no
+    # surface depression and for a horizontal one into a cell it does not
+    # convert; an embedded connection follows the lake table instead
+    varies = ((ictype == 0) & (np.abs(top - bot) >= DPREC)) | (
+        (ictype == 1) & (icelltype[node] != 0)
+    )
+    dsat = np.where(varies, saturation_derivative(top, bot, x, SATURATION_EPS), 0.0)
+
+    # the exchange holds the stage and the head at or above the bottom
+    drop = np.maximum(stage, bot) - np.maximum(head, bot)
+    dcond = satcond * dsat * drop
+    return dcond * dxds, dcond * dxdh, (stage >= bot).astype(float)
 
 
 def forward_terms(gwf, gwf_name: str, tag: str) -> dict:
@@ -111,16 +246,20 @@ def forward_terms(gwf, gwf_name: str, tag: str) -> dict:
     # inactive one; only a positive ibound has a water balance to solve
     is_free = (value("IBOUND") > 0).astype(int)
 
+    # Without a table, a lake stores water and catches rain over the vertical
+    # connections it covers, each wetted over its surface depression depth.
     # With a stage-volume-area table the lake's storage and its evaporating
-    # surface both follow the table rather than the connection areas, so take
-    # their slopes at the current stage.
+    # surface both follow the table instead, so take their slopes at the
+    # current stage.
     stage = value("XNEWPAK")
     stage_old = value("XOLDPAK")
-    dvds = surface_area.copy()
+    nconn = lake_of_conn.shape[0]
+    top = value("TELEV")[:nconn]
+    bot = value("BELEV")[:nconn]
+    dvds, dsads = surface_slopes(stage, sarea[:nconn], top, bot, idx)
     # the storage carried back to the previous step is the slope at that step's
     # stage, which differs once a step crosses a table interval
-    dvds_old = surface_area.copy()
-    dsads = np.zeros(nlakes)
+    dvds_old, _ = surface_slopes(stage_old, sarea[:nconn], top, bot, idx)
     if int(value("NTABLES")[0]) > 0:
         itab = value("IALAKTAB") - 1
         tabstage = value("TABSTAGE")
@@ -137,13 +276,21 @@ def forward_terms(gwf, gwf_name: str, tag: str) -> dict:
             )
             dsads[ilak] = table_slope(stage[ilak], tabstage[rows], tabsarea[rows])
 
-    # a horizontal connection's conductance and wetted area follow the stage
-    # through the saturated fraction of the cell; that derivative is not formed
-    nhorizontal = np.zeros(nlakes, dtype=int)
-    ictype = value("ICTYPE")
-    for iconn in range(lake_of_conn.shape[0]):
-        if ictype[iconn] == 1:
-            nhorizontal[lake_of_conn[iconn]] += 1
+    # an embedded connection's conductance follows the wetted area in the
+    # lake table, and that derivative is not formed
+    nembedded = np.zeros(nlakes, dtype=int)
+    ictype = value("ICTYPE")[:nconn]
+    for iconn in range(nconn):
+        if ictype[iconn] == 2 or ictype[iconn] == 3:
+            nembedded[lake_of_conn[iconn]] += 1
+
+    dterm_s, dterm_h, wet = conductance_terms(
+        gwf, gwf_name, value, stage[lake_of_conn], ictype, top, bot
+    )
+    # an inactive lake exchanges nothing
+    active = value("IBOUND")[lake_of_conn] != 0
+    dterm_s = np.where(active, dterm_s, 0.0)
+    dterm_h = np.where(active, dterm_h, 0.0)
 
     nreceivers = int(optional("NRECEIVERS", 0)[0])
     noutlets = int(value("NOUTLETS")[0])
@@ -168,7 +315,15 @@ def forward_terms(gwf, gwf_name: str, tag: str) -> dict:
         "lake_dvds_old": dvds_old,
         "lake_evaporation": optional("EVAPORATION", 0.0, input_value),
         "lake_is_free": is_free,
-        "lake_nhorizontal": nhorizontal,
+        "lake_dterm_h": dterm_h,
+        # under the Newton-Raphson formulation MODFLOW puts the head part in
+        # the matrix itself; under the standard formulation it does not
+        "lake_dterm_h_matrix": np.zeros_like(dterm_h)
+        if int(value("INEWTON")[0]) != 0
+        else dterm_h,
+        "lake_dterm_s": dterm_s,
+        "lake_wet": wet,
+        "lake_nembedded": nembedded,
         "lake_noutlets": np.full(nlakes, noutlets, dtype=int),
         "lake_nreceivers": np.full(nlakes, nreceivers, dtype=int),
         "lake_of_conn": lake_of_conn,
@@ -177,6 +332,69 @@ def forward_terms(gwf, gwf_name: str, tag: str) -> dict:
         "lake_stage_old": stage_old,
         "lake_surface_area": surface_area,
     }
+
+
+def measure_hcof(group, hcof) -> np.ndarray:
+    """Return a lake's hcof with the part its conductance adds.
+
+    A measure of the exchange follows the head through the conductance as well
+    as through the head difference, and only the second is in the hcof.
+    """
+    if "lake_dterm_h" not in group:
+        return hcof
+    return hcof + group["lake_dterm_h"][:]
+
+
+def level_slope(group):
+    """Return how each connection's exchange follows the lake stage.
+
+    Returns
+    -------
+    ndarray or None
+        The conductance where the stage is at or above the bottom of the
+        connection, plus the part the conductance itself adds; None for a
+        package that is not a lake.
+    """
+    if "lake_dterm_s" not in group:
+        return None
+    return group["bound"][:, 1] * group["lake_wet"][:] + group["lake_dterm_s"][:]
+
+
+def matrix_head_terms(sol_dataset, gwf_package_dict, nrow, fixed_nodes) -> np.ndarray:
+    """Return the head part of the lake exchange the matrix does not hold.
+
+    Under the standard formulation MODFLOW holds a connection's conductance
+    fixed in the matrix, so the part of the exchange that follows the head
+    through the conductance is added to the diagonal here. A lake held at a
+    constant stage has it too.
+
+    Parameters
+    ----------
+    sol_dataset : h5py.Group
+        Forward-solution group for one time step.
+    gwf_package_dict : dict
+        Mapping of package types to package names.
+    nrow : int
+        Number of rows in the matrix.
+    fixed_nodes : ndarray
+        Zero-based nodes held at a constant head, whose rows MODFLOW leaves
+        alone.
+
+    Returns
+    -------
+    ndarray
+        The term for each row's diagonal.
+    """
+    diagonal = np.zeros(int(nrow))
+    for pname in gwf_package_dict.get("lak6", []):
+        if pname not in sol_dataset:
+            continue
+        grp = sol_dataset[pname]
+        if "lake_dterm_h_matrix" not in grp:
+            continue
+        np.add.at(diagonal, grp["nodelist"][:] - 1, grp["lake_dterm_h_matrix"][:])
+    diagonal[fixed_nodes] = 0.0
+    return diagonal
 
 
 class LakeCoupling:
@@ -233,12 +451,12 @@ class LakeCoupling:
                 "approximate."
             )
 
-        if "lake_nhorizontal" in grp and grp["lake_nhorizontal"][:].max() > 0:
+        if "lake_nembedded" in grp and grp["lake_nembedded"][:].max() > 0:
             self._warn(
-                f"lake package '{pname}' has horizontal connections. Their "
-                "conductance and wetted area follow the stage through the "
-                "saturated fraction of the cell, and that derivative is not "
-                "formed, so the sensitivity is approximate."
+                f"lake package '{pname}' has embedded connections. Their "
+                "conductance follows the wetted area in the lake table, and "
+                "that derivative is not formed, so the sensitivity is "
+                "approximate."
             )
 
     def blocks(self, sol_dataset, gwf_package_dict) -> list:
@@ -290,6 +508,9 @@ class LakeCoupling:
                         "node": grp["nodelist"][:] - 1,
                         "cond": grp["bound"][:, 1],
                         "hcof": grp["hcof"][:],
+                        "dterm_s": grp["lake_dterm_s"][:],
+                        "wet": grp["lake_wet"][:],
+                        "dterm_h": grp["lake_dterm_h"][:],
                         "lake_of_conn": grp["lake_of_conn"][:],
                         "area": grp["lake_surface_area"][:],
                         "dvds": grp["lake_dvds"][:],
@@ -329,9 +550,10 @@ class LakeCoupling:
                 if node not in weights:
                     continue
                 key = (block["name"], int(block["lake_of_conn"][iconn]))
-                result[key] = result.get(key, 0.0) + weights[node] * float(
-                    block["cond"][iconn]
-                )
+                # the conductance follows the stage too
+                dqds = float(block["cond"][iconn]) * float(block["wet"][iconn])
+                dqds += float(block["dterm_s"][iconn])
+                result[key] = result.get(key, 0.0) + weights[node] * dqds
         return result
 
     def outlet_derivative(self, block, ioutlet) -> float:
@@ -388,11 +610,17 @@ class LakeCoupling:
                 icol = self.columns[key]
                 # A lake perched above the water table leaks at a rate set by
                 # its bed rather than by the head beneath it, and MODFLOW marks
-                # that by leaving hcof at zero. The exchange still follows the
-                # stage, so only the head side of the coupling drops out.
-                drds[node, icol] += cond
-                dldh[icol, node] += float(block["hcof"][iconn])
-                diag[icol] += cond
+                # that by leaving hcof at zero, so the head side drops out. A
+                # stage below the bottom of the connection is held at that
+                # bottom, so the stage side drops out. The conductance follows
+                # the stage and the head as well, which adds to both sides.
+                dterm_s = float(block["dterm_s"][iconn])
+                dqds = cond * float(block["wet"][iconn]) + dterm_s
+                drds[node, icol] += dqds
+                dldh[icol, node] += float(block["hcof"][iconn]) + float(
+                    block["dterm_h"][iconn]
+                )
+                diag[icol] += dqds
 
         for key, icol in self.columns.items():
             for block in blocks:

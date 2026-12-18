@@ -196,6 +196,9 @@ def lam_drhs_dbnd(
         Zero-based nodes held at a constant head, where MODFLOW ignores a
         stress-package entry, so an entry there has no sensitivities.
 
+    A package whose exchange follows its level by more than the conductance,
+    a lake, gives that derivative for each entry in ``sp_dict["level_slope"]``.
+
     Returns
     -------
     tuple[ndarray, ndarray]
@@ -214,6 +217,7 @@ def lam_drhs_dbnd(
     auxmult = sp_dict.get("auxmult")
     hcof = sp_dict.get("hcof")
     rhs = sp_dict.get("rhs")
+    level_slope = sp_dict.get("level_slope")
     fixed = np.zeros(lamb.shape, dtype=bool)
     if fixed_nodes is not None:
         fixed[fixed_nodes] = True
@@ -255,12 +259,13 @@ def lam_drhs_dbnd(
         if len(bound) > 1:
             boundcond = bound[1] * multiplier
         # the second item in bound should be cond
-        result_head[n] += lamb[n] * boundcond
+        dlevel = boundcond if level_slope is None else float(level_slope[i])
+        result_head[n] += lamb[n] * dlevel
         # Add the direct effect, only where the measure sums this
         # package's flux, and weighted the way the measure weights it
         weight = direct_weights.get(n, 0.0)
         if weight != 0.0:
-            result_head[n] += weight * boundcond
+            result_head[n] += weight * dlevel
         # a river given no conductance carries no leakage to say whether it is
         # perched, and its bottom is not stored, so it is formed as connected
         if disconnected and ptype == "riv6" and boundcond != 0.0:

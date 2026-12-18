@@ -131,9 +131,19 @@ def cellid(node: int, nodeuser=None, grid_shape=None) -> str:
     Returns
     -------
     str
-        One-based cell identifier.
+        One-based cell identifier. A row past the grid is the equation of an
+        advanced package, a multi-aquifer well, a lake, or a reach, and is
+        named as such.
     """
     node = int(node)
+    if nodeuser is not None:
+        ngrid = len(nodeuser)
+    elif grid_shape is not None:
+        ngrid = int(np.prod(grid_shape))
+    else:
+        ngrid = None
+    if ngrid is not None and node >= ngrid:
+        return f"advanced package equation {node - ngrid + 1} (matrix row {node + 1})"
     user = int(nodeuser[node]) if nodeuser is not None else node
     if grid_shape is not None and len(grid_shape) == 3:
         k, i, j = np.unravel_index(user, grid_shape)

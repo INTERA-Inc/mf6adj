@@ -9,14 +9,15 @@ advanced packages can follow the same shape.
 import numpy as np
 import scipy.sparse as sparse
 
-from ..utils.utils_modflow import get_input_context_address, has_input_context
-from .maw import saturation_derivative
+from ..utils.utils_modflow import PackageReader
+from ..utils.utils_smoothing import (
+    quadratic_saturation,
+    quadratic_saturation_derivative,
+)
+from .coupling import PackageCoupling
 
 # MODFLOW 6 treats a connection interval thinner than this as having none
 DPREC = 2.220446049250313e-16
-
-# the smoothing fraction MODFLOW 6 rounds the lake saturation over
-SATURATION_EPS = 1.0e-6
 
 # Depth over an outlet invert below this is treated as no flow, because
 # MODFLOW 6 smooths the rating curve to zero there and the derivative of that
@@ -60,25 +61,6 @@ def table_slope(stage, stages, values) -> float:
     return float((values[irow + 1] - values[irow]) / span)
 
 
-def quadratic_saturation(top, bot, x, eps) -> np.ndarray:
-    """Return the smoothed saturated fraction MODFLOW 6 takes over an interval.
-
-    An interval of no thickness is fully saturated at or above its bottom.
-    """
-    thickness = np.asarray(top - bot, dtype=float)
-    over = np.divide(
-        x - bot, thickness, out=np.zeros_like(thickness), where=thickness > 0.0
-    )
-    fraction = np.clip(over, 0.0, 1.0)
-    scale = 1.0 / (1.0 - eps)
-    sat = scale * fraction + 0.5 * (1.0 - scale)
-    sat = np.where(fraction < eps, scale * 0.5 * fraction**2 / eps, sat)
-    remaining = 1.0 - fraction
-    sat = np.where(fraction >= 1.0 - eps, 1.0 - scale * 0.5 * remaining**2 / eps, sat)
-    sat = np.where(fraction >= 1.0, 1.0, sat)
-    return np.where(thickness > 0.0, sat, (x >= bot).astype(float))
-
-
 def surface_slopes(stage, sarea, top, bot, idx) -> tuple:
     """Return the slopes of each lake's volume and surface area with stage.
 
@@ -104,8 +86,8 @@ def surface_slopes(stage, sarea, top, bot, idx) -> tuple:
     for ilak in range(nlakes):
         conns = slice(idx[ilak], idx[ilak + 1])
         s = stage[ilak]
-        sat = quadratic_saturation(top[conns], bot[conns], s, SATURATION_EPS)
-        dsat = saturation_derivative(top[conns], bot[conns], s, SATURATION_EPS)
+        sat = quadratic_saturation(top[conns], bot[conns], s)
+        dsat = quadratic_saturation_derivative(top[conns], bot[conns], s)
         # MODFLOW stores nothing over a connection below its bottom
         slope = np.where(
             s >= bot[conns], sarea[conns] * (dsat * (s - bot[conns]) + sat), 0.0
@@ -180,7 +162,7 @@ def conductance_terms(gwf, gwf_name, value, stage, ictype, top, bot) -> tuple:
     varies = ((ictype == 0) & (np.abs(top - bot) >= DPREC)) | (
         (ictype == 1) & (icelltype[node] != 0)
     )
-    dsat = np.where(varies, saturation_derivative(top, bot, x, SATURATION_EPS), 0.0)
+    dsat = np.where(varies, quadratic_saturation_derivative(top, bot, x), 0.0)
 
     # the exchange holds the stage and the head at or above the bottom
     drop = np.maximum(stage, bot) - np.maximum(head, bot)
@@ -208,28 +190,8 @@ def forward_terms(gwf, gwf_name: str, tag: str) -> dict:
         stage is solved, as opposed to one held constant or inactive.
     """
 
-    input_context = has_input_context(gwf_name, tag, "RAINFALL", gwf)
-
-    def value(name):
-        return gwf.get_value(gwf.get_var_address(name, gwf_name, tag.upper())).copy()
-
-    def input_value(name, old_name=None):
-        """Return a package input array from where this MODFLOW 6 build holds it."""
-        if input_context:
-            addr = get_input_context_address(gwf_name, tag, name)
-            return gwf.get_value(addr).copy()
-        return value(old_name or name)
-
-    def optional(name, default, read=value):
-        """Return a package quantity, or a default where MODFLOW omits it.
-
-        A package exposes only what its options bring in, so a lake with no
-        mover has no receiver count and one with no rainfall has no rate.
-        """
-        try:
-            return read(name)
-        except Exception:
-            return np.full(nlakes, default)
+    pkg = PackageReader(gwf, gwf_name, tag, "RAINFALL")
+    value, input_value, optional = pkg.value, pkg.input_value, pkg.optional
 
     # IDXLAKECONN is a one-based pointer into the connection arrays
     idx = value("IDXLAKECONN") - 1
@@ -292,7 +254,7 @@ def forward_terms(gwf, gwf_name: str, tag: str) -> dict:
     dterm_s = np.where(active, dterm_s, 0.0)
     dterm_h = np.where(active, dterm_h, 0.0)
 
-    nreceivers = int(optional("NRECEIVERS", 0)[0])
+    nreceivers = int(optional("NRECEIVERS", 0, nlakes)[0])
     noutlets = int(value("NOUTLETS")[0])
     if noutlets > 0:
         # LAKEIN and LAKEOUT are one-based; LAKEOUT of zero or less leaves the
@@ -313,7 +275,7 @@ def forward_terms(gwf, gwf_name: str, tag: str) -> dict:
         "lake_dsads": dsads,
         "lake_dvds": dvds,
         "lake_dvds_old": dvds_old,
-        "lake_evaporation": optional("EVAPORATION", 0.0, input_value),
+        "lake_evaporation": optional("EVAPORATION", 0.0, nlakes, input_value),
         "lake_is_free": is_free,
         "lake_dterm_h": dterm_h,
         # under the Newton-Raphson formulation MODFLOW puts the head part in
@@ -327,7 +289,7 @@ def forward_terms(gwf, gwf_name: str, tag: str) -> dict:
         "lake_noutlets": np.full(nlakes, noutlets, dtype=int),
         "lake_nreceivers": np.full(nlakes, nreceivers, dtype=int),
         "lake_of_conn": lake_of_conn,
-        "lake_rainfall": optional("RAINFALL", 0.0, input_value),
+        "lake_rainfall": optional("RAINFALL", 0.0, nlakes, input_value),
         "lake_stage": stage,
         "lake_stage_old": stage_old,
         "lake_surface_area": surface_area,
@@ -397,7 +359,7 @@ def matrix_head_terms(sol_dataset, gwf_package_dict, nrow, fixed_nodes) -> np.nd
     return diagonal
 
 
-class LakeCoupling:
+class LakeCoupling(PackageCoupling):
     """The lake rows of the bordered adjoint system.
 
     One instance follows a performance measure through its backward sweep and
@@ -413,19 +375,14 @@ class LakeCoupling:
         logger : object, optional
             Logger used to report where a lake is only partly differentiated.
         """
-        self.logger = logger
+        super().__init__(logger)
         self.carry = {}
         self.columns = {}
-        self._warned = set()
 
     def reset_step(self) -> None:
         """Forget the previous time step's lake state."""
         self.columns = {}
         self.carry = {}
-
-    def _warn(self, message: str) -> None:
-        if self.logger is not None:
-            self.logger.warning(message)
 
     def _warn_once(self, pname: str, grp, free) -> None:
         """Warn where a free lake's water balance is differentiated only in part."""

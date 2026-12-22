@@ -52,7 +52,8 @@ def _recharge(h, cell):
     return {
         "q": area * applied * accepted,
         "h": -area * applied * slope,
-        "finf": np.where(finf <= vks, area * accepted, 0.0),
+        # MODFLOW 6 ignores the infiltration given to a cell below land surface
+        "finf": np.where(land & (finf <= vks), area * accepted, 0.0),
         "vks": np.where(finf > vks, area * accepted, 0.0),
         "surfdep": area * applied * daccepted_dsurfdep,
     }
@@ -160,8 +161,10 @@ def exchange(h, cell, steady):
     h = np.asarray(h, dtype=float)
     names = ("q", "h", *PARAMETERS)
     total = {name: np.zeros_like(h) for name in names}
-    seep = _seepage(h, cell)
-    et = _evapotranspiration(h, cell)
+    # a cell with no extinction depth divides by it, and is masked afterwards
+    with np.errstate(divide="ignore", invalid="ignore"):
+        seep = _seepage(h, cell)
+        et = _evapotranspiration(h, cell)
     for name in names:
         total[name] += seep.get(name, 0.0) - et.get(name, 0.0)
     if steady:

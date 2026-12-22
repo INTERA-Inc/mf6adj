@@ -4,6 +4,7 @@ from typing import Any, Optional, Union
 
 import numpy as np
 import scipy.sparse as sparse
+from xmipy.errors import XMIError
 
 PathLike = Union[str, pl.Path]
 
@@ -485,7 +486,7 @@ class PackageReader:
         """Return a package variable, or the one an earlier release named it."""
         try:
             return self.value(name)
-        except Exception:
+        except XMIError:
             return self.value(old_name)
 
     def input_value(self, name: str, old_name: Optional[str] = None) -> np.ndarray:

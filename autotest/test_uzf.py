@@ -15,6 +15,8 @@ Cases:
   - test_regime       : each case puts the water table where it says.
   - test_exchange     : the exchange matches MODFLOW's flows, and its head
                         derivative matches a central difference of itself.
+  - test_below_land  : a cell below land surface has no infiltration of its own,
+                       so no sensitivity to it.
   - test_transient_warns : a transient step is reported as approximate.
 """
 
@@ -236,7 +238,14 @@ def test_exchange(function_tmpdir, case):
     # difference of the exchange itself
     p = {**BASE, **changes}
     celtop = p["top"] - 0.5 * p["surfdep"]
-    h = np.linspace(celtop - 3.0, celtop + p["surfdep"] + 0.2, 400)
+    # and densely through the rounding above the extinction depth
+    bottom = celtop - p["extdp"]
+    h = np.concatenate(
+        (
+            np.linspace(celtop - 3.0, celtop + p["surfdep"] + 0.2, 400),
+            np.linspace(bottom, bottom + 2.0e-3 * p["extdp"], 200),
+        )
+    )
     n = h.size
     cell = {
         "area": np.full(n, 1.0e4),
@@ -266,12 +275,36 @@ def test_exchange(function_tmpdir, case):
             celtop - p["surfdep"],
             celtop,
             celtop + p["surfdep"],
-            celtop - p["extdp"],
-            celtop - p["extdp"] * (1.0 + uzf.SQUARE_ET_ROUNDING),
+            bottom,
+            bottom + uzf.LINEAR_ET_ROUNDING * p["extdp"],
+            bottom + uzf.SQUARE_ET_ROUNDING * p["extdp"],
         ]
     )
     smooth = np.min(np.abs(h[:, None] - corners[None, :]), axis=1) > 2.0 * dh
     assert np.allclose(terms["h"][smooth], expected[smooth], rtol=1.0e-5, atol=1.0e-4)
+
+
+def test_below_land():
+    """MODFLOW ignores the infiltration of a cell below land surface."""
+    n = 3
+    cell = {
+        "area": np.full(n, 1.0e4),
+        "finf": np.zeros(n),
+        "vks": np.full(n, 0.5),
+        "surfdep": np.full(n, 0.5),
+        "celtop": np.full(n, 9.75),
+        "celbot": np.zeros(n),
+        "landtop": np.full(n, 9.75),
+        "gwpet": np.zeros(n),
+        "extdp": np.full(n, 2.0),
+        "land": np.zeros(n, dtype=bool),
+        "seep": np.ones(n, dtype=bool),
+        "gwet": np.ones(n, dtype=int),
+        "active": np.ones(n, dtype=bool),
+    }
+    terms = uzf.exchange(np.array([5.0, 9.5, 9.9]), cell, steady=True)
+    for name in ("q", "h", *uzf.PARAMETERS):
+        assert np.all(terms[name] == 0.0), f"{name}: {terms[name]}"
 
 
 def test_transient_warns(function_tmpdir, caplog):

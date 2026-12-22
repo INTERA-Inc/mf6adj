@@ -296,17 +296,6 @@ def forward_terms(gwf, gwf_name: str, tag: str) -> dict:
     }
 
 
-def measure_hcof(group, hcof) -> np.ndarray:
-    """Return a lake's hcof with the part its conductance adds.
-
-    A measure of the exchange follows the head through the conductance as well
-    as through the head difference, and only the second is in the hcof.
-    """
-    if "lake_dterm_h" not in group:
-        return hcof
-    return hcof + group["lake_dterm_h"][:]
-
-
 def level_slope(group):
     """Return how each connection's exchange follows the lake stage.
 
@@ -320,43 +309,6 @@ def level_slope(group):
     if "lake_dterm_s" not in group:
         return None
     return group["bound"][:, 1] * group["lake_wet"][:] + group["lake_dterm_s"][:]
-
-
-def matrix_head_terms(sol_dataset, gwf_package_dict, nrow, fixed_nodes) -> np.ndarray:
-    """Return the head part of the lake exchange the matrix does not hold.
-
-    Under the standard formulation MODFLOW holds a connection's conductance
-    fixed in the matrix, so the part of the exchange that follows the head
-    through the conductance is added to the diagonal here. A lake held at a
-    constant stage has it too.
-
-    Parameters
-    ----------
-    sol_dataset : h5py.Group
-        Forward-solution group for one time step.
-    gwf_package_dict : dict
-        Mapping of package types to package names.
-    nrow : int
-        Number of rows in the matrix.
-    fixed_nodes : ndarray
-        Zero-based nodes held at a constant head, whose rows MODFLOW leaves
-        alone.
-
-    Returns
-    -------
-    ndarray
-        The term for each row's diagonal.
-    """
-    diagonal = np.zeros(int(nrow))
-    for pname in gwf_package_dict.get("lak6", []):
-        if pname not in sol_dataset:
-            continue
-        grp = sol_dataset[pname]
-        if "lake_dterm_h_matrix" not in grp:
-            continue
-        np.add.at(diagonal, grp["nodelist"][:] - 1, grp["lake_dterm_h_matrix"][:])
-    diagonal[fixed_nodes] = 0.0
-    return diagonal
 
 
 class LakeCoupling(PackageCoupling):

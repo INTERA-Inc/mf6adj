@@ -20,13 +20,13 @@ SUPPORTED_PACKAGE_TYPES = (
     "maw6",
     "rch6",
     "evt6",
+    "uzf6",
 )
 
 # packages that exchange water with the aquifer but whose terms are not formed.
 # A model carrying one still has usable head sensitivities, because the
 # exchange is in the flow matrix, but the package itself has none.
 UNSUPPORTED_STRESS_TYPES = (
-    "uzf6",
     "csub6",
     "api6",
     "mvr6",

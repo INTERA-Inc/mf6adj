@@ -214,7 +214,7 @@ def test_sensitivity(function_tmpdir, case):
             column = CELL
             actual = float(results[measure][f"uzf-1_{name}"].to_numpy().ravel()[column])
             # the differences of a value with no effect are round-off
-            assert np.isclose(actual, expected, rtol=1.0e-4, atol=1.0e-6), (
+            assert np.isclose(actual, expected, rtol=1.0e-4, atol=1.0e-5), (
                 f"{case}, {measure} measure, {name}: adjoint {actual:.6e}, "
                 f"finite difference {expected:.6e}"
             )

@@ -194,7 +194,8 @@ def forward_terms(gwf, gwf_name: str, tag: str, head, steady: bool) -> dict:
         The head terms the hcof and the matrix leave out, and the derivative
         of the exchange with respect to each value, keyed for the hdf file.
     """
-    value = PackageReader(gwf, gwf_name, tag).value
+    pkg = PackageReader(gwf, gwf_name, tag)
+    value, renamed = pkg.value, pkg.renamed
     nbound = int(value("NBOUND")[0])
     nodes = value("NODELIST")[:nbound] - 1
     ibound = gwf.get_value(gwf.get_var_address("IBOUND", gwf_name))
@@ -207,8 +208,8 @@ def forward_terms(gwf, gwf_name: str, tag: str, head, steady: bool) -> dict:
         "celtop": value("CELTOP")[:nbound],
         "celbot": value("CELBOT")[:nbound],
         "landtop": value("LANDTOP")[:nbound],
-        "gwpet": value("GW_PET")[:nbound],
-        "extdp": value("EXT_DEPTH")[:nbound],
+        "gwpet": renamed("GW_PET", "GWPET")[:nbound],
+        "extdp": renamed("EXT_DEPTH", "EXTDP")[:nbound],
         "land": land,
         "seep": np.full(nbound, int(value("ISEEPFLAG")[0]) == 1),
         "gwet": np.full(nbound, int(value("IGWETFLAG")[0])),
@@ -225,7 +226,9 @@ def forward_terms(gwf, gwf_name: str, tag: str, head, steady: bool) -> dict:
         # diagonal, so the matrix is corrected by the difference
         "uzf_dterm_h_matrix": np.where(cell["active"], dterm_h - deriv, 0.0),
         "uzf_q": terms["q"],
-        "uzf_stacked": np.array([int(np.any(value("CELL_BELOW")[:nbound] > 0))]),
+        "uzf_stacked": np.array(
+            [int(np.any(renamed("CELL_BELOW", "IVERTCON")[:nbound] > 0))]
+        ),
         "uzf_mover": np.array([int(value("IMOVER")[0])]),
     }
     for name in PARAMETERS:

@@ -481,6 +481,13 @@ class PackageReader:
             self.gwf_name, self.tag.upper(), name, self.gwf
         ).copy()
 
+    def renamed(self, name: str, old_name: str) -> np.ndarray:
+        """Return a package variable, or the one an earlier release named it."""
+        try:
+            return self.value(name)
+        except Exception:
+            return self.value(old_name)
+
     def input_value(self, name: str, old_name: Optional[str] = None) -> np.ndarray:
         """Return a package input array from where this MODFLOW 6 build holds it."""
         if self.input_context:

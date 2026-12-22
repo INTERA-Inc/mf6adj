@@ -491,8 +491,8 @@ class PackageReader:
     def optional(self, name: str, default, size: int, read=None) -> np.ndarray:
         """Return a package variable, or a default where MODFLOW omits it.
 
-        A package exposes only what its options bring in, so a lake with no
-        mover has no receiver count and one with no rainfall has no rate.
+        A package exposes only what its options bring in, so a variable an
+        option was not given for cannot be read.
         """
         try:
             return (read or self.value)(name)

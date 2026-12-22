@@ -7,13 +7,18 @@ Cases:
   - test_derivative_matches_fd  : the derivative is a central difference of the
                                   saturation, over intervals of several thicknesses.
   - test_scalar_matches_array    : the scalar saturation equals the array one.
-  - test_no_rounding            : with no rounding the saturation is linear.
+  - test_default_eps            : the default rounding is MODFLOW's, 1e-6.
+  - test_no_rounding            : with no rounding the saturation is linear, and
+                                  its slope is MODFLOW's below the bottom too.
   - test_no_thickness           : an interval of no thickness is full at or above
-                                  its bottom and has no slope.
+                                  its bottom and has no slope, with or without
+                                  rounding.
   - test_cubic_values           : the cubic saturation is MODFLOW's sQSaturation,
                                   with its default and its drain coefficients.
   - test_cubic_derivative_matches_fd : the cubic derivative is a central
                                   difference of the cubic saturation.
+  - test_cubic_derivative_outside : the cubic derivative is zero below and above
+                                  the interval.
 """
 
 import pathlib as pl
@@ -29,6 +34,7 @@ except ImportError:
     import mf6adj
 
 from mf6adj.utils.utils_smoothing import (
+    SATURATION_EPS,
     cubic_saturation,
     cubic_saturation_derivative,
     quadratic_saturation,
@@ -83,14 +89,28 @@ def test_scalar_matches_array():
     np.testing.assert_array_equal(actual, expected)
 
 
-def test_no_rounding():
-    top, bot = np.full(3, 4.0), np.zeros(3)
-    x = np.array([1.0, 2.0, 5.0])
+def test_default_eps():
+    assert SATURATION_EPS == 1.0e-6
+    top, bot = np.full(4, 1.0), np.zeros(4)
+    x = np.array([0.5e-6, 0.3, 1.0 - 0.5e-6, 2.0])
     np.testing.assert_array_equal(
-        quadratic_saturation(top, bot, x, 0.0), [0.25, 0.5, 1.0]
+        quadratic_saturation(top, bot, x), quadratic_saturation(top, bot, x, 1.0e-6)
     )
     np.testing.assert_array_equal(
-        quadratic_saturation_derivative(top, bot, x, 0.0), [0.25, 0.25, 0.0]
+        quadratic_saturation_derivative(top, bot, x),
+        quadratic_saturation_derivative(top, bot, x, 1.0e-6),
+    )
+
+
+def test_no_rounding():
+    top, bot = np.full(4, 4.0), np.zeros(4)
+    x = np.array([-1.0, 1.0, 2.0, 5.0])
+    np.testing.assert_array_equal(
+        quadratic_saturation(top, bot, x, 0.0), [0.0, 0.25, 0.5, 1.0]
+    )
+    # MODFLOW clips the head to the bottom, where the slope is not zero
+    np.testing.assert_array_equal(
+        quadratic_saturation_derivative(top, bot, x, 0.0), [0.25, 0.25, 0.25, 0.0]
     )
 
 
@@ -99,18 +119,26 @@ def test_no_thickness():
     x = np.array([1.9, 2.0, 2.1])
     np.testing.assert_array_equal(quadratic_saturation(top, bot, x), [0.0, 1.0, 1.0])
     np.testing.assert_array_equal(quadratic_saturation_derivative(top, bot, x), 0.0)
+    np.testing.assert_array_equal(
+        quadratic_saturation_derivative(top, bot, x, 0.0), 0.0
+    )
 
 
-@pytest.mark.parametrize("c1, c2", [(-2.0, 3.0), (-1.0, 2.0)])
+@pytest.mark.parametrize("c1, c2", [(None, None), (-1.0, 2.0)])
 def test_cubic_values(c1, c2):
     fraction = np.array([-0.5, 0.0, 0.25, 0.5, 0.75, 1.0, 1.5])
+    a, b = (-2.0, 3.0) if c1 is None else (c1, c2)
     expected = np.where(
         fraction < 0.0,
         0.0,
-        np.where(fraction < 1.0, c1 * fraction**3 + c2 * fraction**2, 1.0),
+        np.where(fraction < 1.0, a * fraction**3 + b * fraction**2, 1.0),
     )
     top, bot = np.full(7, 3.0), np.full(7, 1.0)
-    sat = cubic_saturation(top, bot, bot + 2.0 * fraction, c1, c2)
+    x = bot + 2.0 * fraction
+    if c1 is None:
+        sat = cubic_saturation(top, bot, x)
+    else:
+        sat = cubic_saturation(top, bot, x, c1, c2)
     np.testing.assert_allclose(sat, expected, rtol=1e-12, atol=1e-15)
 
 
@@ -128,3 +156,11 @@ def test_cubic_derivative_matches_fd(thickness):
     np.testing.assert_allclose(
         cubic_saturation_derivative(top, bot, x, -1.0, 2.0), fd, rtol=1e-6
     )
+
+
+def test_cubic_derivative_outside():
+    top, bot = np.full(4, 3.0), np.full(4, 1.0)
+    x = np.array([0.5, 3.0, 3.5, 2.0])
+    slope = cubic_saturation_derivative(top, bot, x, -1.0, 2.0)
+    np.testing.assert_array_equal(slope[:3], 0.0)
+    assert slope[3] > 0.0

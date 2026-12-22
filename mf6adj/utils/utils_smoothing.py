@@ -111,3 +111,51 @@ def quadratic_saturation_derivative(top, bot, x, eps=SATURATION_EPS) -> np.ndarr
     return np.divide(
         slope, thickness, out=np.zeros_like(thickness), where=thickness > 0.0
     )
+
+
+def cubic_saturation(top, bot, x, c1=-2.0, c2=3.0) -> np.ndarray:
+    """Return the cubic saturation over an interval (sQSaturation).
+
+    Parameters
+    ----------
+    top, bot : ndarray
+        Top and bottom of the interval, with top above bottom.
+    x : ndarray or float
+        Head the saturation is taken at.
+    c1, c2 : float
+        Coefficients of the cubic and quadratic terms.
+
+    Returns
+    -------
+    ndarray
+        Saturation, between zero and one.
+    """
+    w = np.asarray(x - bot, dtype=float)
+    b = np.asarray(top - bot, dtype=float)
+    s = w / b
+    y = (c1 / b**3) * w**3 + (c2 / b**2) * w**2
+    return np.where(s < 0.0, 0.0, np.where(s < 1.0, y, 1.0))
+
+
+def cubic_saturation_derivative(top, bot, x, c1=-2.0, c2=3.0) -> np.ndarray:
+    """Return the slope of the cubic saturation with head (sQSaturationDerivative).
+
+    Parameters
+    ----------
+    top, bot : ndarray
+        Top and bottom of the interval, with top above bottom.
+    x : ndarray or float
+        Head the slope is taken at.
+    c1, c2 : float
+        Coefficients of the cubic and quadratic terms.
+
+    Returns
+    -------
+    ndarray
+        Slope of the saturation with respect to ``x``, zero outside the interval.
+    """
+    w = np.asarray(x - bot, dtype=float)
+    b = np.asarray(top - bot, dtype=float)
+    s = w / b
+    y = (c1 * 3.0 / b**3) * w**2 + (c2 * 2.0 / b**2) * w
+    return np.where((s >= 0.0) & (s < 1.0), y, 0.0)

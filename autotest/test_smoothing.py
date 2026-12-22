@@ -9,6 +9,10 @@ Cases:
   - test_no_rounding            : with no rounding the saturation is linear.
   - test_no_thickness           : an interval of no thickness is full at or above
                                   its bottom and has no slope.
+  - test_cubic_values           : the cubic saturation is MODFLOW's sQSaturation,
+                                  with its default and its drain coefficients.
+  - test_cubic_derivative_matches_fd : the cubic derivative is a central
+                                  difference of the cubic saturation.
 """
 
 import pathlib as pl
@@ -24,6 +28,8 @@ except ImportError:
     import mf6adj
 
 from mf6adj.utils.utils_smoothing import (
+    cubic_saturation,
+    cubic_saturation_derivative,
     quadratic_saturation,
     quadratic_saturation_derivative,
 )
@@ -82,3 +88,32 @@ def test_no_thickness():
     x = np.array([1.9, 2.0, 2.1])
     np.testing.assert_array_equal(quadratic_saturation(top, bot, x), [0.0, 1.0, 1.0])
     np.testing.assert_array_equal(quadratic_saturation_derivative(top, bot, x), 0.0)
+
+
+@pytest.mark.parametrize("c1, c2", [(-2.0, 3.0), (-1.0, 2.0)])
+def test_cubic_values(c1, c2):
+    fraction = np.array([-0.5, 0.0, 0.25, 0.5, 0.75, 1.0, 1.5])
+    expected = np.where(
+        fraction < 0.0,
+        0.0,
+        np.where(fraction < 1.0, c1 * fraction**3 + c2 * fraction**2, 1.0),
+    )
+    top, bot = np.full(7, 3.0), np.full(7, 1.0)
+    sat = cubic_saturation(top, bot, bot + 2.0 * fraction, c1, c2)
+    np.testing.assert_allclose(sat, expected, rtol=1e-12, atol=1e-15)
+
+
+@pytest.mark.parametrize("thickness", [0.5, 2.0, 40.0])
+def test_cubic_derivative_matches_fd(thickness):
+    fraction = np.array([0.02, 0.3, 0.6, 0.98])
+    bot = np.full(fraction.shape, -1.0)
+    top = bot + thickness
+    x = bot + thickness * fraction
+    dx = 1.0e-6 * thickness
+    fd = (
+        cubic_saturation(top, bot, x + dx, -1.0, 2.0)
+        - cubic_saturation(top, bot, x - dx, -1.0, 2.0)
+    ) / (2.0 * dx)
+    np.testing.assert_allclose(
+        cubic_saturation_derivative(top, bot, x, -1.0, 2.0), fd, rtol=1e-6
+    )

@@ -13,6 +13,12 @@ elevation.
 
 import numpy as np
 
+from ..utils.utils_smoothing import (
+    cubic_saturation,
+    cubic_saturation_derivative,
+    quadratic_saturation,
+)
+
 DRAIN_CORNER_TOL = 1.0e-6
 """Default head above a drain elevation below which the entry is on the corner."""
 
@@ -107,16 +113,14 @@ def drain_depth_scaling(head, elev, depth, cubic):
     top = np.maximum(elev + depth, elev)
     bot = np.minimum(elev + depth, elev)
     thick = top - bot
-    s = (head - bot) / thick
-    inside = (s >= 0.0) & (s < 1.0)
     if cubic:
-        # sQSaturation with c1 = -1 and c2 = 2
-        factor = np.where(s < 0.0, 0.0, np.where(s < 1.0, 2.0 * s**2 - s**3, 1.0))
-        dfactor = np.where(inside, (4.0 * s - 3.0 * s**2) / thick, 0.0)
+        factor = cubic_saturation(top, bot, head, c1=-1.0, c2=2.0)
+        dfactor = cubic_saturation_derivative(top, bot, head, c1=-1.0, c2=2.0)
     else:
-        # sQuadraticSaturation with eps = 0, which is linear
-        factor = np.clip(s, 0.0, 1.0)
-        dfactor = np.where(inside, 1.0 / thick, 0.0)
+        # with no rounding the factor is linear over the interval
+        factor = quadratic_saturation(top, bot, head, eps=0.0)
+        s = (head - bot) / thick
+        dfactor = np.where((s >= 0.0) & (s < 1.0), 1.0 / thick, 0.0)
     return bot, factor, dfactor
 
 

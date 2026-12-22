@@ -91,7 +91,7 @@ A steady-state model one row of six cells was drained at one end through a const
 		\shortstack[r]{Adjoint} &
 		\shortstack[r]{Diagonal as\\assembled} \\
 		\midrule
-		Rejection band   & Newton-Raphson & $-0.080417$ & $-0.080417$ & $-1.3632$ \\
+		Rejection band   & Newton-Raphson & $-0.080417$ & $-0.080417$ & $-1.3631$ \\
 		Rejection band   & standard       & $-0.083189$ & $-0.083189$ & $-20.701$ \\
 		Discharge        & Newton-Raphson & $-2.5462$                & $-2.5462$                & $-6.0419$ \\
 		Discharge        & standard       & $-2.5321$                & $-2.5321$                & $-11.278$ \\
@@ -100,7 +100,7 @@ A steady-state model one row of six cells was drained at one end through a const
 	\end{tabular}
 \end{table*}
 
-The adjoint reproduces the finite-difference derivative to five significant figures in every case of table~\ref{tab:uzf}, and to within 1 part in 10,000 for each of the five values and both measures in every regime. Formed from the diagonal as \mf{} assembled it, the head sensitivity is too large by a factor of 2.3 to 249. A measure of the exchange fares worse: in the band of rejection its sensitivity has the wrong sign, at 169 times its value under the Newton-Raphson formulation and 791 times under the standard formulation. The error does not stay in the cells whose water table lies in a band. In the last row of table~\ref{tab:uzf} the measured cell is below both bands, where the diagonal \mf{} assembled for that cell is exact, and the head is still out by a factor of 3.8, carried from neighboring cells whose water table is in the band of rejection.
+The adjoint reproduces the finite-difference derivative to five significant figures in every case of table~\ref{tab:uzf}, and to within 1 part in 10,000 for each of the five values and both measures in every regime. Formed from the diagonal as \mf{} assembled it, the head sensitivity is too large by a factor of 2.3 to 249. A measure of the exchange fares worse: with its own derivative formed exactly and only the diagonal left as assembled, its sensitivity in the band of rejection has the wrong sign, at 169 times its value under the Newton-Raphson formulation and 791 times under the standard formulation. The error does not stay in the cells whose water table lies in a band. In the last row of table~\ref{tab:uzf} the measured cell is below both bands, where the diagonal \mf{} assembled for that cell is exact, and the head is still out by a factor of 3.8, carried from neighboring cells whose water table is in the band of rejection.
 
 \section*{What is not carried}
 

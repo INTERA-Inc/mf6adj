@@ -6,6 +6,7 @@ Cases:
                                   at the ends, inside each rounding, and between.
   - test_derivative_matches_fd  : the derivative is a central difference of the
                                   saturation, over intervals of several thicknesses.
+  - test_scalar_matches_array    : the scalar saturation equals the array one.
   - test_no_rounding            : with no rounding the saturation is linear.
   - test_no_thickness           : an interval of no thickness is full at or above
                                   its bottom and has no slope.
@@ -32,6 +33,7 @@ from mf6adj.utils.utils_smoothing import (
     cubic_saturation_derivative,
     quadratic_saturation,
     quadratic_saturation_derivative,
+    quadratic_saturation_scalar,
 )
 
 EPS = 0.1
@@ -70,6 +72,15 @@ def test_derivative_matches_fd(thickness):
     np.testing.assert_allclose(
         quadratic_saturation_derivative(top, bot, x, EPS), fd, rtol=1e-6
     )
+
+
+def test_scalar_matches_array():
+    fraction = np.r_[np.linspace(-0.1, 1.1, 241), 0.5 * EPS, 1.0 - 0.5 * EPS]
+    expected = quadratic_saturation(
+        np.ones_like(fraction), np.zeros_like(fraction), fraction, EPS
+    )
+    actual = [quadratic_saturation_scalar(float(f), EPS) for f in fraction]
+    np.testing.assert_array_equal(actual, expected)
 
 
 def test_no_rounding():

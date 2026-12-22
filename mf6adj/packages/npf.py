@@ -8,7 +8,7 @@ horizontal and vertical conductivity, weighted by the adjoint state.
 
 import numpy as np
 
-from ..utils.utils_smoothing import quadratic_saturation
+from ..utils.utils_smoothing import quadratic_saturation_scalar
 
 
 def cell_sat(top, bot, h) -> float:
@@ -50,7 +50,7 @@ def smooth_sat_simple(sat) -> float:
     float
         Smoothed saturation bounded between 0 and 1.
     """
-    return float(quadratic_saturation(1.0, 0.0, sat))
+    return quadratic_saturation_scalar(sat)
 
 
 def smooth_sat(ihighcellsat, top1, top2, bot1, bot2, h1, h2) -> float:

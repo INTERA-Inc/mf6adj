@@ -56,6 +56,25 @@ def quadratic_saturation(top, bot, x, eps=SATURATION_EPS) -> np.ndarray:
     return np.where(thickness > 0.0, sat, np.asarray(x >= bot, dtype=float))
 
 
+def quadratic_saturation_scalar(fraction: float, eps: float = SATURATION_EPS) -> float:
+    """Return the smoothed saturation of one saturated fraction.
+
+    The same function as :func:`quadratic_saturation`, for a caller that loops
+    over single values, where the array form costs far more than the result.
+    """
+    if fraction <= 0.0:
+        return 0.0
+    if fraction >= 1.0:
+        return 1.0
+    scale = 1.0 / (1.0 - eps)
+    if fraction < eps:
+        return scale * 0.5 * (fraction * fraction) / eps
+    if fraction < 1.0 - eps:
+        return scale * fraction + 0.5 * (1.0 - scale)
+    remaining = 1.0 - fraction
+    return 1.0 - scale * 0.5 * (remaining * remaining) / eps
+
+
 def quadratic_saturation_slope(fraction, eps=SATURATION_EPS) -> np.ndarray:
     """Return the slope of the smoothed saturation with the saturated fraction.
 

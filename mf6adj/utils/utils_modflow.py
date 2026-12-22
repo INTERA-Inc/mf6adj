@@ -1,6 +1,6 @@
 import pathlib as pl
 import re
-from typing import Any, Union
+from typing import Any, Optional, Union
 
 import numpy as np
 import scipy.sparse as sparse
@@ -449,6 +449,55 @@ def has_input_context(gwf_name, pak_name, prop_name, gwf) -> bool:
         return release >= INPUT_CONTEXT_RELEASE
     addr = get_input_context_address(gwf_name, pak_name, prop_name)
     return addr in gwf.get_input_var_names()
+
+
+class PackageReader:
+    """Read the variables of one package of a MODFLOW 6 model.
+
+    Parameters
+    ----------
+    gwf : modflowapi.ModflowApi
+        MODFLOW 6 groundwater-flow API instance.
+    gwf_name : str
+        Name of the groundwater-flow model.
+    tag : str
+        Package name from the GWF name file.
+    input_name : str, optional
+        An input array the package reads, used to decide whether this build
+        holds the package input in the input context.
+    """
+
+    def __init__(self, gwf, gwf_name: str, tag: str, input_name: Optional[str] = None):
+        self.gwf = gwf
+        self.gwf_name = gwf_name
+        self.tag = tag
+        self.input_context = input_name is not None and has_input_context(
+            gwf_name, tag, input_name, gwf
+        )
+
+    def value(self, name: str) -> np.ndarray:
+        """Return a copy of a package variable."""
+        return get_value_from_gwf(
+            self.gwf_name, self.tag.upper(), name, self.gwf
+        ).copy()
+
+    def input_value(self, name: str, old_name: Optional[str] = None) -> np.ndarray:
+        """Return a package input array from where this MODFLOW 6 build holds it."""
+        if self.input_context:
+            addr = get_input_context_address(self.gwf_name, self.tag, name)
+            return self.gwf.get_value(addr).copy()
+        return self.value(old_name or name)
+
+    def optional(self, name: str, default, size: int, read=None) -> np.ndarray:
+        """Return a package variable, or a default where MODFLOW omits it.
+
+        A package exposes only what its options bring in, so a variable an
+        option was not given for cannot be read.
+        """
+        try:
+            return (read or self.value)(name)
+        except Exception:
+            return np.full(size, default)
 
 
 def get_node(shape, lrc_list) -> list[int]:

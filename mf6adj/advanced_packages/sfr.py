@@ -24,7 +24,8 @@ section instead, and that rating and its derivative are formed in
 import numpy as np
 import scipy.sparse as sparse
 
-from ..utils.utils_modflow import get_input_context_address, has_input_context
+from ..utils.utils_modflow import PackageReader
+from .coupling import PackageCoupling
 from .sfr_cross_section import mannings_section, wetted_perimeter
 from .sfr_diversion import reach_coefficients
 
@@ -91,24 +92,8 @@ def forward_terms(gwf, gwf_name: str, tag: str) -> dict:
         specified stage.
     """
 
-    def value(name):
-        return gwf.get_value(gwf.get_var_address(name, gwf_name, tag.upper())).copy()
-
-    input_context = has_input_context(gwf_name, tag, "MANNING", gwf)
-
-    def input_value(name, old_name=None):
-        """Return a package input array from where this MODFLOW 6 build holds it."""
-        if input_context:
-            addr = get_input_context_address(gwf_name, tag, name)
-            return gwf.get_value(addr).copy()
-        return value(old_name or name)
-
-    def optional(name, default, size):
-        """Return a package quantity, or a default where MODFLOW omits it."""
-        try:
-            return value(name)
-        except Exception:
-            return np.full(size, default)
+    pkg = PackageReader(gwf, gwf_name, tag, "MANNING")
+    value, input_value, optional = pkg.value, pkg.input_value, pkg.optional
 
     depth = value("DEPTH")
     nreach = depth.shape[0]
@@ -255,7 +240,7 @@ def forward_terms(gwf, gwf_name: str, tag: str) -> dict:
     }
 
 
-class SfrCoupling:
+class SfrCoupling(PackageCoupling):
     """The reach rows of the bordered adjoint system.
 
     One instance follows a performance measure through its backward sweep. A
@@ -271,17 +256,12 @@ class SfrCoupling:
         logger : object, optional
             Logger used to report where a reach is only partly differentiated.
         """
-        self.logger = logger
+        super().__init__(logger)
         self.columns = {}
-        self._warned = set()
 
     def reset_step(self) -> None:
         """Forget the previous time step's reach state."""
         self.columns = {}
-
-    def _warn(self, message: str) -> None:
-        if self.logger is not None:
-            self.logger.warning(message)
 
     def _warn_once(self, pname: str, grp) -> None:
         """Warn where a reach's routing is differentiated only in part.

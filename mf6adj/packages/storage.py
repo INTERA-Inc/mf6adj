@@ -15,6 +15,7 @@ import numpy as np
 SATOMEGA = 0.0
 
 from ..utils.utils_modflow import get_ptr_from_gwf
+from ..utils.utils_smoothing import quadratic_saturation_slope
 
 
 def initial_saturation(gwf, gwf_name: str) -> np.ndarray:
@@ -193,16 +194,7 @@ def smoothed_saturation_slope(head, top, bot, satomega: float = SATOMEGA):
     if satomega <= 0.0:
         return np.where((fraction > 0.0) & (fraction < 1.0), 1.0, 0.0)
 
-    scale = 1.0 / (1.0 - satomega) if satomega < 1.0 else 1.0
-    return np.where(
-        fraction < satomega,
-        scale * fraction / satomega,
-        np.where(
-            fraction < 1.0 - satomega,
-            scale,
-            np.where(fraction < 1.0, scale * (1.0 - fraction) / satomega, 0.0),
-        ),
-    )
+    return quadratic_saturation_slope(fraction, satomega)
 
 
 def drhsdh(

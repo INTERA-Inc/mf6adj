@@ -12,49 +12,12 @@ one time step to the next.
 
 import numpy as np
 
+from ..utils.utils_modflow import PackageReader
+from ..utils.utils_smoothing import quadratic_saturation_derivative
+from .coupling import PackageCoupling
+
 # MODFLOW 6 marks a well option that was not given with this value
 NOT_SET = 1.0e20
-
-
-def saturation_derivative(top, bot, x, eps):
-    """Return the slope of the smoothed screen saturation with head.
-
-    This is the derivative MODFLOW 6 forms for a multi-aquifer well connection
-    under the Newton-Raphson formulation, over the interval of the screen that
-    the connection covers. Away from the ends of that interval the saturation
-    follows the head linearly; MODFLOW rounds the two corners over a fraction
-    ``eps`` of the interval, and the slope follows that rounding.
-
-    Parameters
-    ----------
-    top : ndarray
-        Top of the screen interval.
-    bot : ndarray
-        Bottom of the screen interval.
-    x : ndarray
-        Upstream head.
-    eps : float
-        Smoothing fraction, the package's ``satomega``.
-
-    Returns
-    -------
-    ndarray
-        Slope of the saturation with respect to the upstream head.
-    """
-    thickness = np.asarray(top - bot, dtype=float)
-    over = np.divide(
-        x - bot, thickness, out=np.zeros_like(thickness), where=thickness > 0.0
-    )
-    fraction = np.clip(over, 0.0, 1.0)
-    scale = 1.0 / (1.0 - eps) if eps < 1.0 else 1.0
-    slope = np.full(fraction.shape, scale)
-    if eps > 0.0:
-        slope = np.where(fraction < eps, scale * fraction / eps, slope)
-        slope = np.where(fraction > 1.0 - eps, scale * (1.0 - fraction) / eps, slope)
-    slope = np.where(fraction >= 1.0, 0.0, slope)
-    return np.divide(
-        slope, thickness, out=np.zeros_like(thickness), where=thickness > 0.0
-    )
 
 
 def forward_terms(gwf, gwf_name: str, tag: str) -> dict:
@@ -80,15 +43,8 @@ def forward_terms(gwf, gwf_name: str, tag: str) -> dict:
         reduction, or a flowing well.
     """
 
-    def value(name):
-        return gwf.get_value(gwf.get_var_address(name, gwf_name, tag.upper())).copy()
-
-    def optional(name, default, size):
-        """Return a package quantity, or a default where MODFLOW omits it."""
-        try:
-            return value(name)
-        except Exception:
-            return np.full(size, default)
+    pkg = PackageReader(gwf, gwf_name, tag)
+    value, optional = pkg.value, pkg.optional
 
     # IDXLOCNODE is the one-based row the well's equation occupies in the
     # solution, which already counts the wells of any package before it
@@ -141,7 +97,7 @@ def forward_terms(gwf, gwf_name: str, tag: str) -> dict:
         status[well_of_conn] != 0
     )
     if int(value("INEWTON")[0]) != 0:
-        dsatdh = saturation_derivative(
+        dsatdh = quadratic_saturation_derivative(
             value("TOPSCRN"),
             value("BOTSCRN"),
             np.maximum(hmaw, hgwf),
@@ -185,7 +141,7 @@ def forward_terms(gwf, gwf_name: str, tag: str) -> dict:
     }
 
 
-class MawCoupling:
+class MawCoupling(PackageCoupling):
     """The multi-aquifer well rows of the adjoint system.
 
     One instance follows a performance measure through its backward sweep and
@@ -201,19 +157,14 @@ class MawCoupling:
         logger : object, optional
             Logger used to report where a well is only partly differentiated.
         """
-        self.logger = logger
+        super().__init__(logger)
         self.carry = {}
         self.rows = {}
-        self._warned = set()
 
     def reset_step(self) -> None:
         """Forget the previous time step's well state."""
         self.rows = {}
         self.carry = {}
-
-    def _warn(self, message: str) -> None:
-        if self.logger is not None:
-            self.logger.warning(message)
 
     def _warn_once(self, pname: str, grp, is_newton: bool) -> None:
         """Warn where a well's equation is differentiated only in part."""

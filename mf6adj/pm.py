@@ -1718,61 +1718,6 @@ class PerfMeas:
 
         return df
 
-    def __d_smooth_sat_dh_simple(self, sat, top, bot) -> float:
-        """Return the derivative of smoothed saturation with respect to head.
-
-        Parameters
-        ----------
-        sat : float
-            Saturation.
-        top : float
-            Cell top elevation.
-        bot : float
-            Cell bottom elevation.
-
-        Returns
-        -------
-        float
-            Derivative of the smoothed saturation curve with respect to head.
-        """
-        satomega = 1.0e-6
-        A_omega = 1 / (1 - satomega)
-        d_s_sat_dh = 0.0
-        if sat >= 0 and sat < satomega:
-            d_s_sat_dh = (A_omega / satomega) * sat / (top - bot)
-        elif sat >= satomega and sat < 1 - satomega:
-            d_s_sat_dh = A_omega / (top - bot)
-        elif sat >= 1 - satomega and sat < 1:
-            d_s_sat_dh = (A_omega / satomega) * (1 - sat) / (top - bot)
-        return d_s_sat_dh
-
-    def __d_smooth_sat_dh(self, sat, h1, h2, top, bot) -> float:
-        """Return the derivative of smoothed saturation with respect to upstream head.
-
-        Parameters
-        ----------
-        sat : float
-            Saturation.
-        h1 : float
-            Head of node 1.
-        h2 : float
-            Head of node 2.
-        top : float
-            Upstream cell top elevation.
-        bot : float
-            Upstream cell bottom elevation.
-
-        Returns
-        -------
-        float
-            Derivative of smoothed saturation with respect to the upstream
-            head. Returns zero when ``h1`` is not the upstream head.
-        """
-        value = 0.0
-        if h1 >= h2:
-            value = self.__d_smooth_sat_dh_simple(sat, top, bot)
-        return value
-
     def __pm_available(self, kk) -> bool:
         """Return whether a performance measure entry exists for a given time.
 

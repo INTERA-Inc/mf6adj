@@ -6,7 +6,7 @@ discharge is a drain with a drainage depth, and the evapotranspiration follows
 the head over the extinction depth, so both have closed forms. Steady-state
 recharge is the infiltration less what the cell rejects near land surface. In a
 transient step the recharge is routed through the unsaturated zone by
-kinematic waves, which are held at their forward state here, so transient
+kinematic waves, which are taken from the forward run here, so transient
 recharge has no sensitivities and does not change with the head.
 
 MODFLOW 6's own Newton terms for the package are not the derivative of the
@@ -271,7 +271,7 @@ def parameter_sensitivities(group, lamb, direct_weights, fixed_nodes) -> dict:
     for name in PARAMETERS:
         sens = np.zeros_like(lamb)
         dq = group[f"uzf_dq_d{name}"][:]
-        # a cell can hold more than one UZF cell, so the terms accumulate
+        # a cell can contain more than one UZF cell, so the terms accumulate
         np.add.at(sens, nodes[free], ((lamb[nodes] + weight) * dq)[free])
         result[name] = sens
     return result

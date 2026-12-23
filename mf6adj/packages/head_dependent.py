@@ -162,8 +162,8 @@ def drain_depth_hcof(group, hcof, head):
     return adjusted
 
 
-# the prefixes of the datasets that hold the head derivative of a package's
-# exchange that its hcof and the assembled matrix lack
+# the prefixes of the datasets that contain the head derivative of a package's
+# exchange that its hcof and the assembled flow equations do not include
 HEAD_TERM_PREFIXES = ("lake", "uzf")
 
 
@@ -172,7 +172,7 @@ def measure_hcof(group, hcof) -> np.ndarray:
 
     A lake's exchange follows the head through its conductance, and a UZF
     cell's through its smoothing functions, as well as through the head
-    difference; the hcof holds only the coefficient of the head difference.
+    difference; the hcof contains only the coefficient of the head difference.
     """
     for prefix in HEAD_TERM_PREFIXES:
         if f"{prefix}_dterm_h" in group:
@@ -183,9 +183,10 @@ def measure_hcof(group, hcof) -> np.ndarray:
 def matrix_head_terms(sol_dataset, gwf_package_dict, nrow, fixed_nodes) -> np.ndarray:
     """Return the diagonal terms that correct the matrix to the exchange derivatives.
 
-    Under the standard formulation MODFLOW holds a lake connection's
-    conductance fixed in the matrix, and its Newton terms for UZF are not the
-    derivative of the exchange, so the difference is added to the diagonal.
+    Under the standard formulation MODFLOW uses a lake connection's
+    conductance from the previous iteration, and its Newton terms for UZF are
+    not the derivative of the exchange, so the difference is added to the
+    diagonal.
 
     Parameters
     ----------

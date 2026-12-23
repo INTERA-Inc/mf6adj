@@ -308,7 +308,7 @@ def test_below_land():
 
 
 def test_transient_warns(function_tmpdir, caplog):
-    """A transient step's recharge is held fixed, and that is reported."""
+    """Transient recharge is taken from the forward run, and that is reported."""
     ws = _run(function_tmpdir, steady=False)
     _solve(ws, "head")
     assert any(

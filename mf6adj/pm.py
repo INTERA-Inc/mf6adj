@@ -890,7 +890,7 @@ class PerfMeas:
             chd_nodelist = np.array(chd_nodelist, dtype=int)
 
             # correct the diagonal to the head derivative of lake and UZF
-            # exchanges, which the assembled matrix does not hold
+            # exchanges, which the assembled flow equations do not contain
             head_diagonal = head_dependent.matrix_head_terms(
                 hdf[sol_key], gwf_package_dict, amat.shape[0], chd_nodelist
             )
@@ -1756,19 +1756,19 @@ class PerfMeas:
             "transient": (
                 is_transient,
                 "routes recharge through the unsaturated zone in transient "
-                "steps; the adjoint holds that recharge at its forward value, "
+                "steps; the adjoint uses the recharge of the forward run, "
                 "so it has no sensitivities and does not change with the head",
             ),
             "stacked": (
                 bool(group["uzf_stacked"][0]),
                 "passes water and potential evapotranspiration from cells to "
-                "the cells below them; the adjoint holds those amounts at their "
-                "forward values",
+                "the cells below them; the adjoint uses the amounts of the "
+                "forward run",
             ),
             "mover": (
                 bool(group["uzf_mover"][0]),
                 "sends water to or receives it from the mover; the adjoint "
-                "holds those flows at their forward values",
+                "uses the flows of the forward run",
             ),
         }
         for key, (applies, reason) in reasons.items():

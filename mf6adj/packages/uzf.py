@@ -5,8 +5,9 @@ table, discharge to land surface, and groundwater evapotranspiration. The
 discharge is a drain with a drainage depth, and the evapotranspiration follows
 the head over the extinction depth, so both have closed forms. Steady-state
 recharge is the infiltration less what the cell rejects near land surface. In a
-transient step the recharge is routed through the unsaturated zone by the
-kinematic wave, whose state is held fixed here.
+transient step the recharge is routed through the unsaturated zone by
+kinematic waves, which are held at their forward state here, so transient
+recharge has no sensitivities and does not change with the head.
 
 MODFLOW 6's own Newton terms for the package are not the derivative of the
 exchange, so the derivative is formed here and the matrix is corrected to it.
@@ -46,8 +47,8 @@ def _recharge(h, cell):
     accepted = np.where(land, 1.0 - quadratic_saturation(celtop, bot, h, eps=0.0), 1.0)
     slope = np.where(land, linear_saturation_derivative(celtop, bot, h), 0.0)
     dtop, dbot = interval_derivatives(slope, celtop, bot, h)
-    # the top is lowered by half the depression depth, the bottom by all of it
-    # less that half
+    # with the depression depth, the top of the band moves by -1/2 and the
+    # bottom by -3/2
     daccepted_dsurfdep = np.where(land, -(-0.5 * dtop - 1.5 * dbot), 0.0)
     return {
         "q": area * applied * accepted,
@@ -60,7 +61,7 @@ def _recharge(h, cell):
 
 
 def _seepage(h, cell):
-    """Return the discharge to land surface, into the aquifer, and its derivatives.
+    """Return the discharge to land surface, as inflow, and its derivatives.
 
     The discharge is a drain at the cell top with a drainage depth of the
     surface depression depth and the cubic scaling.
@@ -79,7 +80,8 @@ def _seepage(h, cell):
     cond = vks * per_vks
     drive = celtop - h
     dtop, dbot = interval_derivatives(dfactor, celtop + depth, celtop, h)
-    # the top of the interval is raised by half the depth, the bottom lowered
+    # with the depression depth, the top of the scaling interval moves by +1/2
+    # and the bottom by -1/2
     dfactor_dsurfdep = 0.5 * dtop - 0.5 * dbot
     terms = {
         "q": cond * factor * drive,
@@ -99,8 +101,8 @@ def _evapotranspiration(h, cell):
     bot = surface - extdp
     linear = form == 1
     rounding = np.where(linear, LINEAR_ET_ROUNDING, SQUARE_ET_ROUNDING) * extdp
-    # the linear form holds the depth the rounding is taken at to the cell
-    # thickness
+    # the linear form evaluates the rounding at the head, or at the bottom of
+    # the extinction depth plus the cell thickness where that is lower
     cap = bot + (celtop - celbot)
     capped = linear & (h > cap)
     xr = np.where(capped, cap, h)
@@ -109,12 +111,14 @@ def _evapotranspiration(h, cell):
     drounded = cubic_saturation_derivative(rtop, bot, xr)
     rdtop, rdbot = interval_derivatives(drounded, rtop, bot, xr)
     rounded_dh = np.where(capped, 0.0, drounded)
-    # the cap moves with the bottom of the interval and with the cell top
+    # where that limit applies, it moves with the extinction depth and the cell
+    # top
     rounded_dext = (
         rdtop * (-1.0 + rounding / extdp) - rdbot - np.where(capped, drounded, 0.0)
     )
     rounded_dsurfdep = -0.5 * (rdtop + rdbot) - np.where(capped, drounded, 0.0)
-    # the linear form also rises linearly over the extinction depth
+    # the linear form also scales the rate by the fraction of the extinction
+    # depth the water table has risen through
     lin = np.where(linear, quadratic_saturation(surface, bot, h, eps=0.0), 1.0)
     dlin = np.where(linear, linear_saturation_derivative(surface, bot, h), 0.0)
     ldtop, ldbot = interval_derivatives(dlin, surface, bot, h)
@@ -125,8 +129,8 @@ def _evapotranspiration(h, cell):
     terms = {
         "q": area * pet * lin * rounded,
         "h": area * pet * (dlin * rounded + lin * rounded_dh),
-        # a cell below the land surface takes its rate and surface from the
-        # cell above it
+        # MODFLOW passes a cell below land surface its rate and surface from
+        # the cell above it, so it has no sensitivity to its own
         "pet": np.where(land & (pet > 0.0), area * lin * rounded, 0.0),
         "extdp": area * pet * (lin_dext * rounded + lin * rounded_dext),
         "surfdep": np.where(
@@ -150,7 +154,7 @@ def exchange(h, cell, steady):
         ``celtop``, ``celbot``, ``landtop``, ``gwpet``, ``extdp``, ``land``,
         ``seep``, ``gwet``, and ``active``.
     steady : bool
-        Whether the step is steady state, where the recharge is formed.
+        Whether the step is steady state; recharge is formed only then.
 
     Returns
     -------
@@ -194,8 +198,9 @@ def forward_terms(gwf, gwf_name: str, tag: str, head, steady: bool) -> dict:
     Returns
     -------
     dict[str, ndarray]
-        The head terms the hcof and the matrix leave out, and the derivative
-        of the exchange with respect to each value, keyed for the hdf file.
+        The head derivative that the hcof and the assembled matrix lack, and
+        the derivative of the exchange with respect to each value, keyed by
+        dataset name.
     """
     pkg = PackageReader(gwf, gwf_name, tag)
     value, renamed = pkg.value, pkg.renamed

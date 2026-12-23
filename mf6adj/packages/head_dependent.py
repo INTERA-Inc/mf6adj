@@ -162,17 +162,17 @@ def drain_depth_hcof(group, hcof, head):
     return adjusted
 
 
-# the prefixes of the datasets in which a package keeps the part of its
-# exchange's head derivative that its hcof and the matrix leave out
+# the prefixes of the datasets that hold the head derivative of a package's
+# exchange that its hcof and the assembled matrix lack
 HEAD_TERM_PREFIXES = ("lake", "uzf")
 
 
 def measure_hcof(group, hcof) -> np.ndarray:
-    """Return a package's hcof with the head terms it leaves out.
+    """Return a package's hcof plus the head derivative it lacks.
 
     A lake's exchange follows the head through its conductance, and a UZF
-    cell's through its smoothing, as well as through the head difference, and
-    only the last is in the hcof.
+    cell's through its smoothing functions, as well as through the head
+    difference; the hcof holds only the coefficient of the head difference.
     """
     for prefix in HEAD_TERM_PREFIXES:
         if f"{prefix}_dterm_h" in group:
@@ -181,7 +181,7 @@ def measure_hcof(group, hcof) -> np.ndarray:
 
 
 def matrix_head_terms(sol_dataset, gwf_package_dict, nrow, fixed_nodes) -> np.ndarray:
-    """Return the head part of the package exchanges the matrix does not hold.
+    """Return the diagonal terms that correct the matrix to the exchange derivatives.
 
     Under the standard formulation MODFLOW holds a lake connection's
     conductance fixed in the matrix, and its Newton terms for UZF are not the
@@ -196,8 +196,8 @@ def matrix_head_terms(sol_dataset, gwf_package_dict, nrow, fixed_nodes) -> np.nd
     nrow : int
         Number of rows in the matrix.
     fixed_nodes : ndarray
-        Zero-based nodes held at a constant head, whose rows MODFLOW leaves
-        alone.
+        Zero-based nodes held at a constant head, whose rows are not
+        corrected.
 
     Returns
     -------

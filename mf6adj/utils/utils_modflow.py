@@ -483,7 +483,7 @@ class PackageReader:
         ).copy()
 
     def renamed(self, name: str, old_name: str) -> np.ndarray:
-        """Return a package variable, or the one an earlier release named it."""
+        """Return a package variable, by its earlier name in older releases."""
         try:
             return self.value(name)
         except XMIError:

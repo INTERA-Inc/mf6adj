@@ -889,8 +889,8 @@ class PerfMeas:
                     chd_nodelist.extend(nodelist)
             chd_nodelist = np.array(chd_nodelist, dtype=int)
 
-            # the part of a lake or UZF exchange that follows the head, where
-            # the matrix does not hold it
+            # correct the diagonal to the head derivative of lake and UZF
+            # exchanges, which the assembled matrix does not hold
             head_diagonal = head_dependent.matrix_head_terms(
                 hdf[sol_key], gwf_package_dict, amat.shape[0], chd_nodelist
             )
@@ -1739,7 +1739,7 @@ class PerfMeas:
         return df
 
     def __warn_uzf(self, group, pname, is_transient, warned) -> None:
-        """Report, once each, where a UZF package is only partly differentiated.
+        """Warn, once per package and cause, where UZF sensitivities are approximate.
 
         Parameters
         ----------
@@ -1756,17 +1756,19 @@ class PerfMeas:
             "transient": (
                 is_transient,
                 "routes recharge through the unsaturated zone in transient "
-                "steps, which is held fixed, so the recharge there has no "
-                "sensitivities and its response to the head is not carried",
+                "steps; the adjoint holds that recharge at its forward value, "
+                "so it has no sensitivities and does not change with the head",
             ),
             "stacked": (
                 bool(group["uzf_stacked"][0]),
                 "passes water and potential evapotranspiration from cells to "
-                "the cells below them, which is held fixed",
+                "the cells below them; the adjoint holds those amounts at their "
+                "forward values",
             ),
             "mover": (
                 bool(group["uzf_mover"][0]),
-                "sends water to or receives it from the mover, which is held fixed",
+                "sends water to or receives it from the mover; the adjoint "
+                "holds those flows at their forward values",
             ),
         }
         for key, (applies, reason) in reasons.items():
@@ -1774,8 +1776,7 @@ class PerfMeas:
                 continue
             warned.add((pname, key))
             self.logger.logger.warning(
-                f"UZF package '{pname}' {reason}, and the sensitivities are "
-                "approximate."
+                f"UZF package '{pname}' {reason}, so the sensitivities are approximate."
             )
 
     def __pm_available(self, kk) -> bool:
@@ -1858,7 +1859,8 @@ class PerfMeas:
                         )
                     # a drain's drainage-depth scaling follows the head too
                     hcof = drain_depth_hcof(sol_dataset[pfr.pm_type], hcof, head)
-                    # and a lake's conductance and a UZF cell's smoothing
+                    # and so do a lake's conductance and a UZF cell's smoothing
+                    # functions
                     hcof = head_dependent.measure_hcof(sol_dataset[pfr.pm_type], hcof)
                     # A cell can carry more than one boundary from the same
                     # package - a lake connected both vertically and

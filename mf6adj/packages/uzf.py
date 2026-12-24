@@ -30,7 +30,7 @@ PARAMETERS = ("finf", "vks", "pet", "extdp", "surfdep")
 
 # the extinction depth below which MODFLOW 6 forms no groundwater
 # evapotranspiration, and the fraction of it the linear and square forms round
-# the rate off over at the bottom (UzfETUtil.f90)
+# the rate off over at the bottom (uzf-et.f90 and UzfEtUtil.f90)
 MIN_EXTINCTION_DEPTH = 1.0e-6
 LINEAR_ET_ROUNDING = 1.0e-4
 SQUARE_ET_ROUNDING = 1.0e-3
@@ -61,7 +61,7 @@ def _recharge(h, cell):
 
 
 def _seepage(h, cell):
-    """Return the discharge to land surface, as inflow, and its derivatives.
+    """Return the discharge to land surface, as negative inflow, and its derivatives.
 
     The discharge is a drain at the cell top with a drainage depth of the
     surface depression depth and the cubic scaling.
@@ -111,8 +111,8 @@ def _evapotranspiration(h, cell):
     drounded = cubic_saturation_derivative(rtop, bot, xr)
     rdtop, rdbot = interval_derivatives(drounded, rtop, bot, xr)
     rounded_dh = np.where(capped, 0.0, drounded)
-    # where that limit applies, it moves with the extinction depth and the cell
-    # top
+    # where that limit applies, it moves with the extinction depth, land
+    # surface, and the cell top
     rounded_dext = (
         rdtop * (-1.0 + rounding / extdp) - rdbot - np.where(capped, drounded, 0.0)
     )
@@ -130,8 +130,10 @@ def _evapotranspiration(h, cell):
         "q": area * pet * lin * rounded,
         "h": area * pet * (dlin * rounded + lin * rounded_dh),
         # MODFLOW passes a cell below land surface its rate and surface from
-        # the cell above it, so it has no sensitivity to its own
-        "pet": np.where(land & (pet > 0.0), area * lin * rounded, 0.0),
+        # the cell above it, so it has no sensitivity to its own, and sets the
+        # rate to zero where evapotranspiration from the unsaturated zone takes
+        # all of it
+        "pet": np.where(land & ~cell["pet_used"], area * lin * rounded, 0.0),
         "extdp": area * pet * (lin_dext * rounded + lin * rounded_dext),
         "surfdep": np.where(
             land,
@@ -151,8 +153,8 @@ def exchange(h, cell, steady):
         Head in each UZF cell's aquifer cell.
     cell : dict
         Arrays for each UZF cell: ``area``, ``finf``, ``vks``, ``surfdep``,
-        ``celtop``, ``celbot``, ``landtop``, ``gwpet``, ``extdp``, ``land``,
-        ``seep``, ``gwet``, and ``active``.
+        ``celtop``, ``celbot``, ``landtop``, ``gwpet``, ``pet_used``,
+        ``extdp``, ``land``, ``seep``, ``gwet``, and ``active``.
     steady : bool
         Whether the step is steady state; recharge is formed only then.
 
@@ -208,6 +210,7 @@ def forward_terms(gwf, gwf_name: str, tag: str, head, steady: bool) -> dict:
     nodes = value("NODELIST")[:nbound] - 1
     ibound = gwf.get_value(gwf.get_var_address("IBOUND", gwf_name))
     land = value("LANDFLAG")[:nbound] == 1
+    gwpet = renamed("GW_PET", "GWPET")[:nbound]
     cell = {
         "area": value("UZFAREA")[:nbound],
         "finf": value("FINF")[:nbound],
@@ -216,7 +219,9 @@ def forward_terms(gwf, gwf_name: str, tag: str, head, steady: bool) -> dict:
         "celtop": value("CELTOP")[:nbound],
         "celbot": value("CELBOT")[:nbound],
         "landtop": value("LANDTOP")[:nbound],
-        "gwpet": renamed("GW_PET", "GWPET")[:nbound],
+        "gwpet": gwpet,
+        # evapotranspiration from the unsaturated zone took all of the rate
+        "pet_used": (gwpet <= 0.0) & (value("PET")[:nbound] > 0.0),
         "extdp": renamed("EXT_DEPTH", "EXTDP")[:nbound],
         "land": land,
         "seep": np.full(nbound, int(value("ISEEPFLAG")[0]) == 1),

@@ -172,7 +172,8 @@ def measure_hcof(group, hcof) -> np.ndarray:
 
     A lake's exchange follows the head through its conductance, and a UZF
     cell's through its smoothing functions, as well as through the head
-    difference; the hcof contains only the coefficient of the head difference.
+    difference; the hcof contains only the coefficient of the head in a linear
+    form of the exchange.
     """
     for prefix in HEAD_TERM_PREFIXES:
         if f"{prefix}_dterm_h" in group:

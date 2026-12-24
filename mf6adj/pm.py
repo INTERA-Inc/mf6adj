@@ -1390,6 +1390,11 @@ class PerfMeas:
             # zero out the adj state for chd nodes
             lamb[chd_nodelist] = 0.0
 
+            # under Newton a dry cell still passes the water a UZF cell applies
+            # to it down to the cell below, so the UZF sensitivities use its
+            # state before it is zeroed
+            lamb_uzf = lamb.copy()
+
             # zero out the adj state for dry cells, as for chd. Nothing flows
             # through a cell holding no water, and its diagonal can fall below
             # the storage term carrying the state back, which multiplies it
@@ -1621,7 +1626,7 @@ class PerfMeas:
                     if pfr.kperkstp == kk and pfr.pm_type == pname
                 }
                 for aname, sens in uzf.parameter_sensitivities(
-                    group, lamb, direct_weights, chd_nodelist
+                    group, lamb_uzf, direct_weights, chd_nodelist
                 ).items():
                     comp_bnd_results[pname + "_" + aname] += sens * w
                     data[pname + "_" + aname] = sens
@@ -1776,7 +1781,7 @@ class PerfMeas:
                 continue
             warned.add((pname, key))
             self.logger.logger.warning(
-                f"UZF package '{pname}' {reason}, so the sensitivities are approximate."
+                f"UZF package '{pname}' {reason}. The sensitivities are approximate."
             )
 
     def __pm_available(self, kk) -> bool:

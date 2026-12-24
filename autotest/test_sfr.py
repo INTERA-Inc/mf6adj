@@ -606,7 +606,8 @@ def test_sfr_with_lake(tmp_path, newton):
     adjoint, finite_difference = _compare_with_lake(
         tmp_path, with_lake=True, rgrd=1.0e-3, man=0.03, newton=newton
     )
-    assert np.isclose(adjoint, finite_difference, rtol=2e-2), (
+    # counting the reach depth response twice under Newton is 0.9 percent here
+    assert np.isclose(adjoint, finite_difference, rtol=1e-4), (
         f"adjoint {adjoint:.6e} against finite difference {finite_difference:.6e}"
     )
 

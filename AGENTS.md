@@ -141,9 +141,10 @@ token. Treat these files as security-sensitive:
 
 - One chapter per package or topic. Each says how the flow equations differ from the
   derivative and how that is corrected, compares the sensitivities with central finite
-  differences in a Verification section, and ends with Limitations. Use the same
-  heading for the same topic in every chapter: Exchange with the aquifer, Flow
-  equations, Storage, Parameter sensitivities, Verification, and Limitations.
+  differences in a Verification section, and ends with Limitations where it has any.
+  A chapter that covers one of these topics uses the same heading for it: Exchange
+  with the aquifer, Flow equations, Storage, Parameter sensitivities, Verification,
+  and Limitations.
 - One line per paragraph in the source; define every symbol after its equation, with
   dimensions in parentheses.
 - A number states a bound that is true: round a bound outward, and recompute a table

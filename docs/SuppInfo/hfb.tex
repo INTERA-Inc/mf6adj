@@ -22,7 +22,7 @@ A hydraulic characteristic of zero or less means something else. \mf{} reads it 
 
 The two also differ in what they can do. Two conductances in series carry less than either, so equation~\ref{eqn:hfb-series} always lowers the conductance of the connection it sits on. Nothing bounds a multiplier by one, so equation~\ref{eqn:hfb-multiplier} lowers the conductance for $-c_{h}$ below one, raises it above one, and closes the connection at $c_{h}$ of zero. A barrier is named for the case it was written for, and is not restricted to it.
 
-\section*{Conductivity sensitivity}
+\section*{Hydraulic conductivity sensitivities}
 
 The sensitivity of a performance measure to hydraulic conductivity is formed from the derivative of the conductance of each connection with respect to the conductivity of the cells it joins. That derivative belongs to the conductance the model used, which is equation~\ref{eqn:hfb-series} and not $C_{0}$. Differentiating it,
 
@@ -66,7 +66,7 @@ A confined model two layers deep and 5 cells by 5 cells was given constant heads
 	\end{tabular}
 \end{table}
 
-The adjoint reproduces the finite-difference derivative to six significant figures in every case of table~\ref{tab:hfb}. Formed from the unbarriered conductance instead, the same sensitivity is out by a factor of 694 on the horizontal connection in series, 83 on the multiplier that lowers the conductance, and 10,201 on the vertical connection. The multiplier that raises it is the case that shows the error is not always an overstatement: there the sensitivity formed without the barrier is 21 percent too small. The error is confined to the cells a barrier touches: a cell with no barrier on any of its connections reproduces the finite difference either way, because the adjoint state is taken from the matrix \mf{} assembled and the flow equations already contain the barrier.
+The adjoint reproduces the finite-difference derivative to six significant figures in every case of table~\ref{tab:hfb}. Formed from the unbarriered conductance instead, the same sensitivity is out by a factor of 694 on the horizontal connection in series, 83 on the multiplier that lowers the conductance, and 10,201 on the vertical connection. The multiplier that raises it is the case that shows the error is not always an overstatement: there the sensitivity formed without the barrier is 21 percent too small. The error is confined to the cells a barrier touches: a cell with no barrier on any of its connections reproduces the finite difference either way, because the adjoint state is taken from the flow equations \mf{} assembled, which already contain the barrier.
 
 \section*{Parameter sensitivities}
 

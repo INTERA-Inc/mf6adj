@@ -140,7 +140,7 @@ The sensitivities to the storage parameters themselves were checked on the same 
 	\end{tabular}
 \end{table}
 
-Equation~\ref{eqn:dqdsy} is the difference between the saturations at the two ends of the step, so taking both from the same end leaves it identically zero and there is no specific-yield sensitivity to report. The saturation the first time step starts from is the one the initial heads imply, and reading it before the flow model has formed it, when it still has the value it was initialized to, is enough on its own to change the sign of the summed specific-storage sensitivity.
+Equation~\ref{eqn:dqdsy} is the difference between the saturations at the two ends of the step, so taking both from the same end leaves it identically zero and there is no specific-yield sensitivity to report. The saturation the first time step starts from is the one the initial heads imply, and reading it before the flow model has formed it is enough on its own to change the sign of the summed specific-storage sensitivity.
 
 The error is largest under \texttt{SS\_CONFINED\_ONLY} because that option removes the term entirely rather than reducing it, so the difference between applying and not applying it is the whole term. The size of the error in a given model scales with $S_s \Delta z$ relative to $S_y$: where a model sets $S_s$ such that $S_s \Delta z$ is comparable to or larger than $S_y$, an unselected specific-storage term dominates the coupling between time steps.
 

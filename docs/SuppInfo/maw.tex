@@ -93,7 +93,7 @@ A well of radius 0.5 was screened through all three layers of a model 7 cells by
 
 The adjoint reproduces the finite-difference derivative to four significant figures or better in every case of table~\ref{tab:maw}. Treating the conductance as constant leaves an error of 9 to 12 percent where the head in the well is specified, and one of 300 to 700 percent where its rate is: with the rate specified the measure is what remains after the first terms of equation~\ref{eqn:maw-derivative} have cancelled, and the conductance terms are the whole of it.
 
-In the four-step cases the storage of equation~\ref{eqn:maw-storage} passes the adjoint solution between time steps. Dropping that term leaves an error of 0.54 percent in the specified-rate case and none in the specified-head case, where the well has no water balance to store against.
+In the four-step cases the storage of equation~\ref{eqn:maw-storage} passes the adjoint solution backward between time steps. Dropping that term leaves an error of 0.54 percent in the specified-rate case and none in the specified-head case, where the well has no water balance to store against.
 
 \section*{Parameter sensitivities}
 
@@ -122,6 +122,6 @@ Against a central difference, the rate and the held head agree to four significa
 
 Water exchanged with a well by the Water Mover (MVR) Package follows the state of the package on the other side, and that derivative is not formed.
 
-A well whose rate follows its own head, through a pumping-rate reduction, a shutoff, or a flowing well, has that dependence in the flow equations only under the Newton-Raphson formulation. Under the standard formulation the rate is lagged, and the sensitivity is approximate in the way Chapter~\ref{ch:formulation} describes. Both conditions are reported.
+A well whose rate follows its own head, through a pumping-rate reduction, a shutoff, or a flowing well, has the derivative of that dependence in the coefficients of the flow equations only under the Newton-Raphson formulation. Under the standard formulation the rate is lagged, and the sensitivity is approximate in the way Chapter~\ref{ch:formulation} describes. Both conditions are reported.
 
-\mf{} releases through version 6.7.0 form a screen-saturation derivative for a connection in a cell that does not convert between confined and unconfined, where the conductance does not in fact follow the head. The matrix is then not the derivative of the equations the well solves, and a measure of the exchange at such a connection is approximate. The condition does not arise in a convertible cell, which is where a partly saturated screen occurs in any case.
+\mf{} releases through version 6.7.0 form a screen-saturation derivative for a connection in a cell that does not convert between confined and unconfined, where the conductance does not in fact follow the head. The coefficients of the flow equations are then not the derivative of the equations the well solves, and a measure of the exchange at such a connection is approximate. The condition does not arise in a convertible cell, which is where a partly saturated screen occurs in any case.

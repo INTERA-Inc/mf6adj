@@ -339,6 +339,7 @@ class SfrCoupling(PackageCoupling):
                         "ia": grp["reach_ia"][:],
                         "idir": grp["reach_idir"][:],
                         "ja": grp["reach_ja"][:],
+                        "newton": bool(sol_dataset.attrs["is_newton"]),
                     }
                 )
         return found
@@ -478,6 +479,18 @@ class SfrCoupling(PackageCoupling):
 
                 # the aquifer sees the reach through its stage
                 drds[node, icol] += dleak
+
+                # under Newton MODFLOW replaces the reach's hcof on the diagonal
+                # with a derivative that re-solves the depth for a perturbed
+                # head (sfr_fn). The reach row carries that response, so the
+                # difference is taken off to leave the hcof alone.
+                if block["newton"]:
+                    ddepth_dh = (
+                        -0.5
+                        * float(block["hcof"][n])
+                        / (float(block["ddischarge"][n]) + 0.5 * dleak)
+                    )
+                    dgwf[node, node] -= dleak * ddepth_dh
 
                 # the reach equation: the Manning discharge against the mean of
                 # the flow in and out, so half of the leakage appears here

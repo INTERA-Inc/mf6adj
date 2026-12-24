@@ -16,7 +16,9 @@ Cases:
                        their own reaches.
   - multi_period     : a stream measured after several periods.
   - sfr_with_lake    : a model holding both a stream and a lake borders them
-                       together.
+                       together, under either formulation.
+  - free_reaches     : reaches that keep a depth of their own, with and without
+                       a lake, under either formulation.
   - branching        : a stream that splits sends its flow on in the shares the
                        reaches below it are given.
   - xs_rating        : the cross-section rating reproduces the discharge the
@@ -453,7 +455,9 @@ def test_two_sfr_packages(tmp_path):
     )
 
 
-def _build_with_lake(ws, well_rate, nper=1, with_lake=False, rgrd=1.0e-5, man=0.3):
+def _build_with_lake(
+    ws, well_rate, nper=1, with_lake=False, rgrd=1.0e-5, man=0.3, newton=False
+):
     """Build the stream model, optionally over several periods or with a lake."""
     ws = pl.Path(ws)
     if ws.exists():
@@ -470,7 +474,12 @@ def _build_with_lake(ws, well_rate, nper=1, with_lake=False, rgrd=1.0e-5, man=0.
         outer_maximum=500,
         complexity="complex",
     )
-    gwf = flopy.mf6.ModflowGwf(sim, modelname="sf", save_flows=True)
+    gwf = flopy.mf6.ModflowGwf(
+        sim,
+        modelname="sf",
+        save_flows=True,
+        newtonoptions="NEWTON UNDER_RELAXATION" if newton else None,
+    )
     idomain = np.ones((nlay, NROW, NCOL), dtype=int)
     if with_lake:
         for i, j in lake_cells:
@@ -587,17 +596,157 @@ def test_sfr_multi_period(tmp_path):
     )
 
 
-def test_sfr_with_lake(tmp_path):
+@pytest.mark.parametrize("newton", [False, True])
+def test_sfr_with_lake(tmp_path, newton):
     """A model holding both a stream and a lake borders them together.
 
     The reach rows sit outside the lake rows, so the two have to share one
     system without treading on each other.
     """
     adjoint, finite_difference = _compare_with_lake(
-        tmp_path, with_lake=True, rgrd=1.0e-3, man=0.03
+        tmp_path, with_lake=True, rgrd=1.0e-3, man=0.03, newton=newton
     )
     assert np.isclose(adjoint, finite_difference, rtol=2e-2), (
         f"adjoint {adjoint:.6e} against finite difference {finite_difference:.6e}"
+    )
+
+
+def _build_free_reaches(ws, well_rate, newton, lake=True, edge_head=1.0):
+    """Build a stream whose middle reaches keep a depth of their own.
+
+    Two confined layers drain to general heads on the left and right edges. A
+    lake over the middle of the upper layer raises the water table under the
+    stream, so the middle reaches leak at a rate set by their depth.
+    """
+    ws = pl.Path(ws)
+    if ws.exists():
+        shutil.rmtree(ws)
+    nrow, ncol = 9, 15
+    lake_cells = [(i, j) for i in range(3, 6) for j in range(3, 6)]
+    sim = flopy.mf6.MFSimulation(sim_name="fr", sim_ws=str(ws), exe_name=str(mf6_bin))
+    flopy.mf6.ModflowTdis(sim, perioddata=[(10.0, 1, 1.0)])
+    flopy.mf6.ModflowIms(
+        sim,
+        outer_dvclose=1e-12,
+        inner_dvclose=1e-13,
+        outer_maximum=500,
+        inner_maximum=300,
+        linear_acceleration="bicgstab",
+    )
+    gwf = flopy.mf6.ModflowGwf(
+        sim,
+        modelname="fr",
+        newtonoptions="NEWTON UNDER_RELAXATION" if newton else None,
+    )
+    idomain = np.ones((2, nrow, ncol), dtype=int)
+    if lake:
+        for i, j in lake_cells:
+            idomain[0, i, j] = 0
+    flopy.mf6.ModflowGwfdis(
+        gwf,
+        nlay=2,
+        nrow=nrow,
+        ncol=ncol,
+        delr=DELRC,
+        delc=DELRC,
+        top=10.0,
+        botm=[0.0, -10.0],
+        idomain=idomain,
+    )
+    flopy.mf6.ModflowGwfic(gwf, strt=5.0)
+    flopy.mf6.ModflowGwfnpf(gwf, k=10.0, k33=1.0, icelltype=0)
+    flopy.mf6.ModflowGwfsto(gwf, ss=1e-5, sy=0.2, iconvert=0, transient={0: True})
+    spd = []
+    for k in range(2):
+        for i in range(nrow):
+            spd.append([(k, i, 0), edge_head, 1000.0])
+            spd.append([(k, i, ncol - 1), 0.0, 1000.0])
+    flopy.mf6.ModflowGwfghb(gwf, stress_period_data=spd, pname="ghb-edge")
+    flopy.mf6.ModflowGwfwel(
+        gwf, stress_period_data={0: [[(0, 7, 7), well_rate]]}, pname="wel-1"
+    )
+    nreach = 5
+    packagedata, connectiondata = [], []
+    for n in range(nreach):
+        nconn = 1 if n in (0, nreach - 1) else 2
+        packagedata.append(
+            [n, (0, 1, 3 + n), DELRC, 5.0, 1.0e-3, 3.0, 0.5, 0.5, 0.03, nconn, 1.0, 0]
+        )
+        conn = [n]
+        if n > 0:
+            conn.append(n - 1)
+        if n < nreach - 1:
+            conn.append(-(n + 1))
+        connectiondata.append(conn)
+    flopy.mf6.ModflowGwfsfr(
+        gwf,
+        nreaches=nreach,
+        packagedata=packagedata,
+        connectiondata=connectiondata,
+        perioddata={0: [[0, "inflow", 500.0]]},
+        pname="sfr-1",
+    )
+    if lake:
+        lconn = [
+            [0, m, (1, i, j), "vertical", 0.1, 0.0, 0.0, 0.0, 0.0]
+            for m, (i, j) in enumerate(lake_cells)
+        ]
+        flopy.mf6.ModflowGwflak(
+            gwf,
+            surfdep=0.0,
+            nlakes=1,
+            noutlets=0,
+            ntables=0,
+            packagedata=[[0, 5.0, len(lconn)]],
+            connectiondata=lconn,
+            perioddata={0: [[0, "rainfall", 0.3]]},
+            pname="lak-1",
+        )
+    flopy.mf6.ModflowGwfoc(gwf, head_filerecord="fr.hds", saverecord=[("HEAD", "ALL")])
+    sim.write_simulation(silent=True)
+    success, buff = sim.run_simulation(silent=True)
+    assert success, "\n".join(buff[-15:])
+    return ws
+
+
+def _free_reach_sensitivity(tmpdir, **kwargs):
+    """Return the head sensitivity to the well rate, and a central difference."""
+    base = _build_free_reaches(tmpdir / "base", -30.0, **kwargs)
+    with open(base / "test.adj", "w") as f:
+        f.write("begin performance_measure pm\n")
+        f.write("1 1 1 5 7 head direct 1.0 -1.0e+30\n")
+        f.write("end performance_measure\n")
+    _solve(base)
+    with h5py.File(base / "adjoint_solution_pm.hd5", "r") as hf:
+        adjoint = float(hf["composite"]["wel6_q"][0, 7, 7])
+    path = sorted(glob.glob(str(base / "fr_*.hd5")))[-1]
+    with h5py.File(path, "r") as hf:
+        key = [k for k in hf if k.startswith("solution_")][-1]
+        free = int(np.sum(hf[key]["sfr-1"]["reach_is_free"][:]))
+    heads = [
+        flopy.utils.HeadFile(
+            _build_free_reaches(tmpdir / name, -30.0 + step, **kwargs) / "fr.hds"
+        ).get_data()[0, 4, 6]
+        for name, step in (("plus", 1.0), ("minus", -1.0))
+    ]
+    return adjoint, (heads[0] - heads[1]) / 2.0, free
+
+
+@pytest.mark.parametrize("newton", [False, True])
+@pytest.mark.parametrize("lake", [True, False])
+def test_free_reaches(tmp_path, newton, lake):
+    """Reaches with a depth of their own, under either formulation.
+
+    Under Newton MODFLOW puts on the diagonal a derivative that already follows
+    the reach depth, which the reach rows carry as well.
+    """
+    edge_head = 1.0 if lake else 6.0
+    adjoint, finite_difference, free = _free_reach_sensitivity(
+        tmp_path, newton=newton, lake=lake, edge_head=edge_head
+    )
+    assert free >= 2, f"only {free} reaches keep a depth of their own"
+    assert np.isclose(adjoint, finite_difference, rtol=1e-5), (
+        f"adjoint {adjoint:.6e}, finite difference {finite_difference:.6e}"
     )
 
 

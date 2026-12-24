@@ -481,7 +481,7 @@ class SfrCoupling(PackageCoupling):
                 drds[node, icol] += dleak
 
                 # under Newton MODFLOW's diagonal already includes the depth
-                # response (sfr_fn), which the reach row also carries, so it is
+                # response (sfr_fn), which the reach row also contains, so it is
                 # taken off
                 if block["newton"]:
                     ddepth_dh = (

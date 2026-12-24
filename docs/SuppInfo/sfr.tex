@@ -96,9 +96,9 @@ A reach can be asked to lose more water than it carries. \mf{} limits the leakag
 
 The derivative structure changes accordingly. The reach's own depth no longer sets its leakage, so the coupling moves to the reaches upstream that supply it, and a correction appears that connects one aquifer cell directly to another, bypassing the reach equation. That correction is folded into the aquifer block of the bordered matrix rather than the border itself.
 
-\section*{Under the Newton-Raphson formulation}
+\section*{Newton-Raphson formulation}
 
-Under the standard formulation \mf{} puts the coefficient of the head from the reach leakage, $\partial Q_{\mathrm{leak}} / \partial h$, on the diagonal of the flow equations, and the reach row of the border carries how the depth responds. Under the Newton-Raphson formulation it puts there instead the change in leakage when the head is raised by $10^{-4}$ (L) and the depth of that reach is solved again with its inflow held, so the diagonal already contains the response of the depth,
+Under the standard formulation \mf{} puts the leakage coefficient $\partial Q_{\mathrm{leak}} / \partial h$ on the diagonal of the flow equations, and the reach row of the border carries the depth response. Under the Newton-Raphson formulation it puts there the change in leakage when the head is raised by $10^{-4}$ (L) and the reach depth is solved again with its inflow held, which already contains the depth response,
 
 \begin{equation}
 	\label{eqn:sfr-newton}
@@ -110,7 +110,7 @@ Under the standard formulation \mf{} puts the coefficient of the head from the r
 	\frac{\partial d}{\partial h} = -\frac{\tfrac{1}{2}\, \partial Q_{\mathrm{leak}} / \partial h}{\partial q_{\mathrm{man}} / \partial d + \tfrac{1}{2}\, \partial Q_{\mathrm{leak}} / \partial d},
 \end{equation}
 
-\noindent where $h$ is the head in the cell beneath the reach (L). Equation~\ref{eqn:sfr-ddepth} follows from equation~\ref{eqn:sfr-balance} with $Q_{\mathrm{in}}$ held. With the border in place that response would be counted twice, so for each reach the border carries, the second term of equation~\ref{eqn:sfr-newton} is taken off the diagonal. What remains differs from the coefficient \mf{} uses under the standard formulation only to within the accuracy of its one-sided difference and of its solution for the depth.
+\noindent where $h$ is the head in the cell beneath the reach (L). Equation~\ref{eqn:sfr-ddepth} follows from equation~\ref{eqn:sfr-balance} with $Q_{\mathrm{in}}$ held. The border would count the depth response twice, so the second term of equation~\ref{eqn:sfr-newton} is taken off the diagonal of each bordered reach. What remains matches the standard coefficient to within the accuracy of the one-sided difference and of the depth solution.
 
 \section*{Verification}
 
@@ -128,7 +128,7 @@ Under the standard formulation \mf{} puts the coefficient of the head from the r
 
 A chain of reaches crossing a single layer model was pumped from a cell away from the stream, and the resulting change in reach exchange compared with the difference between two forward runs. The adjoint reports a capture of $-2.32472 \times 10^{-1}$ against a two-run difference of $-2.32470 \times 10^{-1}$. Capture fractions across that model are shown in figure~\ref{fig:sfr-capture}. On a valley model routing a longer network, holding the reach depths fixed gave a discrepancy of about 26 percent, and solving the reach equations with the flow equations reduced it to 0.04 percent.
 
-A model whose water table a lake raised beneath three reaches was run under both formulations, measuring a head and perturbing the rate of a well. Under the standard formulation the adjoint matched the finite difference to nine significant figures. Under the Newton-Raphson formulation it gave a sensitivity of the wrong sign, $-9.343 \times 10^{-4}$ compared to $8.235 \times 10^{-4}$, until the term of equation~\ref{eqn:sfr-newton} was taken off, after which it agreed to 1 part in 1,000,000. The same model without the lake, with heads at the edges raised so that two reaches kept a depth of their own, was in error by 33 percent under the Newton-Raphson formulation and agreed to 1 part in 1,000,000 after the correction.
+In a model where a lake raised the water table beneath three reaches, the sensitivity of a head to a well rate matched the finite difference to nine significant figures under the standard formulation. Under the Newton-Raphson formulation it had the wrong sign before the correction, $-9.343 \times 10^{-4}$ compared to $8.235 \times 10^{-4}$, and agreed to 1 part in 1,000,000 after it. Without the lake, and with higher heads at the edges so that two reaches kept their own depth, the error was 33 percent before the correction and 1 part in 1,000,000 after.
 
 A branching network, in which one reach receives water from two upstream reaches and the apportionment fractions therefore matter, reproduces its finite-difference sensitivities to the same tolerance.
 

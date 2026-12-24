@@ -480,11 +480,9 @@ class SfrCoupling(PackageCoupling):
                 # the aquifer sees the reach through its stage
                 drds[node, icol] += dleak
 
-                # under Newton MODFLOW replaces the reach's hcof on the diagonal
-                # with a derivative that re-solves the depth for a perturbed
-                # head (sfr_fn). The reach row carries that depth response, so
-                # it is taken off, leaving the leakage coefficient of the
-                # standard formulation.
+                # under Newton MODFLOW's diagonal already includes the depth
+                # response (sfr_fn), which the reach row also carries, so it is
+                # taken off
                 if block["newton"]:
                     ddepth_dh = (
                         -0.5

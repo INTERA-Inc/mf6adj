@@ -17,8 +17,8 @@ Cases:
   - multi_period     : a stream measured after several periods.
   - sfr_with_lake    : a model holding both a stream and a lake borders them
                        together, under either formulation.
-  - free_reaches     : reaches that keep a depth of their own, with and without
-                       a lake, under either formulation.
+  - free_reaches     : reaches with their own depth, with and without a lake,
+                       under either formulation.
   - branching        : a stream that splits sends its flow on in the shares the
                        reaches below it are given.
   - xs_rating        : the cross-section rating reproduces the discharge the
@@ -613,11 +613,10 @@ def test_sfr_with_lake(tmp_path, newton):
 
 
 def _build_free_reaches(ws, well_rate, newton, lake=True, edge_head=1.0):
-    """Build a stream whose middle reaches keep a depth of their own.
+    """Build a stream whose middle reaches have their own depth.
 
     Two confined layers drain to heads held at the left and right edges. A
-    lake over the middle of the upper layer raises the water table under the
-    stream, so the middle reaches leak at a rate set by their depth.
+    lake over the upper layer raises the water table under the stream.
     """
     ws = pl.Path(ws)
     if ws.exists():
@@ -736,16 +735,15 @@ def _free_reach_sensitivity(tmpdir, **kwargs):
 @pytest.mark.parametrize("newton", [False, True])
 @pytest.mark.parametrize("lake", [True, False])
 def test_free_reaches(tmp_path, newton, lake):
-    """Reaches with a depth of their own, under either formulation.
+    """Reaches with their own depth, under either formulation.
 
-    Under Newton MODFLOW puts on the diagonal a derivative that already follows
-    the reach depth, which the reach rows carry as well.
+    Under Newton the diagonal MODFLOW assembles already follows the reach depth.
     """
     edge_head = 1.0 if lake else 6.0
     adjoint, finite_difference, free = _free_reach_sensitivity(
         tmp_path, newton=newton, lake=lake, edge_head=edge_head
     )
-    assert free >= 2, f"only {free} reaches keep a depth of their own"
+    assert free >= 2, f"only {free} reaches have their own depth"
     assert np.isclose(adjoint, finite_difference, rtol=1e-5), (
         f"adjoint {adjoint:.6e}, finite difference {finite_difference:.6e}"
     )

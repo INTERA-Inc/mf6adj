@@ -46,7 +46,7 @@ The conductance is not a constant. It follows $h_{u}$ through the fraction of th
 	\left( H_{w} - h_{n} \right),
 \end{equation}
 
-\noindent of which only one of the two conductance terms is present at a time, on whichever side is upstream. Equation~\ref{eqn:maw-derivative} is the same pair of terms that equation~\ref{eqn:formulation-jacobian} carries for the flow between two cells, and \mf{} assembles the second of them under the same conditions: under the Newton-Raphson formulation, and in a cell that converts between confined and unconfined. Under the standard formulation the conductance is lagged and the matrix holds it fixed, so a measure of the exchange holds it fixed as well, and the sensitivity is a partial derivative in the sense of Chapter~\ref{ch:formulation}.
+\noindent of which only one of the two conductance terms is present at a time, on whichever side is upstream. Equation~\ref{eqn:maw-derivative} is the same pair of terms that equation~\ref{eqn:formulation-jacobian} carries for the flow between two cells, and \mf{} assembles the second of them under the same conditions: under the Newton-Raphson formulation, and in a cell that converts between confined and unconfined. Under the standard formulation the conductance is lagged, calculated from the head of the previous iteration, so the coefficients of the flow equations do not contain its derivative. A measure of the exchange omits it as well, and the sensitivity is a partial derivative in the sense of Chapter~\ref{ch:formulation}.
 
 The first terms of equation~\ref{eqn:maw-derivative} sum to zero over the connections of a well whose rate is specified, because the exchange is then pinned by the rate and only its distribution between layers is free to move. A measure of the exchange at one cell is the difference of two large quantities, and the conductance terms, small beside either, are what is left of it. They cannot be dropped as a refinement.
 
@@ -71,8 +71,8 @@ A well of radius 0.5 was screened through all three layers of a model 7 cells by
 	\centering
 	\caption{Sensitivity of the exchange between a multi-aquifer well and the
 	cell it connects to in the upper layer, with respect to the rate of a second
-	well, against a finite-difference derivative. The last column holds the
-	conductance of the connection fixed, dropping the second terms of
+	well, against a finite-difference derivative. The last column treats the
+	conductance of the connection as constant, dropping the second terms of
 	equation~\ref{eqn:maw-derivative}.}
 	\label{tab:maw}
 	\small
@@ -81,7 +81,7 @@ A well of radius 0.5 was screened through all three layers of a model 7 cells by
 		Well & \shortstack[l]{Time\\steps} &
 		\shortstack[r]{Finite\\difference} &
 		\shortstack[r]{Adjoint} &
-		\shortstack[r]{Conductance\\held fixed} \\
+		\shortstack[r]{Constant\\conductance} \\
 		\midrule
 		Specified rate & 1 & $1.7310 \times 10^{-3}$ & $1.7310 \times 10^{-3}$ & $6.9688 \times 10^{-3}$ \\
 		Specified rate & 4 & $8.4771 \times 10^{-4}$ & $8.4773 \times 10^{-4}$ & $6.8477 \times 10^{-3}$ \\
@@ -91,15 +91,15 @@ A well of radius 0.5 was screened through all three layers of a model 7 cells by
 	\end{tabular}
 \end{table}
 
-The adjoint reproduces the finite-difference derivative to four significant figures or better in every case of table~\ref{tab:maw}. Holding the conductance fixed leaves an error of 9 to 12 percent where the head in the well is specified, and one of 300 to 700 percent where its rate is: with the rate specified the measure is what remains after the first terms of equation~\ref{eqn:maw-derivative} have cancelled, and the conductance terms are the whole of it.
+The adjoint reproduces the finite-difference derivative to four significant figures or better in every case of table~\ref{tab:maw}. Treating the conductance as constant leaves an error of 9 to 12 percent where the head in the well is specified, and one of 300 to 700 percent where its rate is: with the rate specified the measure is what remains after the first terms of equation~\ref{eqn:maw-derivative} have cancelled, and the conductance terms are the whole of it.
 
 The four-step cases are the ones that carry the storage of equation~\ref{eqn:maw-storage} between time steps. Dropping that term leaves an error of 0.54 percent in the specified-rate case and none in the specified-head case, where the well has no water balance to store against.
 
 \section*{Sensitivity to the terms of the well}
 
-A well solves its head against the rate it is given, or holds the head it is given and solves for nothing. Only one of the two is a term of the model in either case, and an inactive well exchanges nothing, so neither is.
+A well solves its head against the rate it is given, or is held at the head it is given and solves for nothing. Only one of the two is a term of the model in either case, and an inactive well exchanges nothing, so neither is.
 
-The rate enters only the equation of that well, so the sensitivity of a performance measure to it is the part of the adjoint solution belonging to the well, exactly as the sensitivity to the rate of a single-node well is the adjoint state of the cell that well is in. Where the head is held instead, \mf{} has replaced that equation with the head it is given, and the sensitivity to that head is the same part of the adjoint solution with its sign reversed. Reporting the two as one quantity would give a well whose head is held a rate sensitivity it does not have, so they are kept apart, and each is zero for a well whose equation does not hold it.
+The rate enters only the equation of that well, so the sensitivity of a performance measure to it is the part of the adjoint solution belonging to the well, exactly as the sensitivity to the rate of a single-node well is the adjoint state of the cell that well is in. Where the head is held instead, \mf{} has replaced that equation with the head it is given, and the sensitivity to that head is the same part of the adjoint solution with its sign reversed. Reporting the two as one quantity would give a well whose head is held a rate sensitivity it does not have, so they are kept apart, and each is zero for a well whose equation does not contain it.
 
 The conductance $C_{n,w}$ of a connection enters the equation of the cell and the equation of the well with opposite signs, and where the measure is of the exchange through that connection it also enters the measure directly, so
 

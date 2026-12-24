@@ -615,7 +615,7 @@ def test_sfr_with_lake(tmp_path, newton):
 def _build_free_reaches(ws, well_rate, newton, lake=True, edge_head=1.0):
     """Build a stream whose middle reaches keep a depth of their own.
 
-    Two confined layers drain to general heads on the left and right edges. A
+    Two confined layers drain to heads held at the left and right edges. A
     lake over the middle of the upper layer raises the water table under the
     stream, so the middle reaches leak at a rate set by their depth.
     """

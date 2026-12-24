@@ -482,8 +482,9 @@ class SfrCoupling(PackageCoupling):
 
                 # under Newton MODFLOW replaces the reach's hcof on the diagonal
                 # with a derivative that re-solves the depth for a perturbed
-                # head (sfr_fn). The reach row carries that response, so the
-                # difference is taken off to leave the hcof alone.
+                # head (sfr_fn). The reach row carries that depth response, so
+                # it is taken off, leaving the leakage coefficient of the
+                # standard formulation.
                 if block["newton"]:
                     ddepth_dh = (
                         -0.5

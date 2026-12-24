@@ -1,6 +1,6 @@
-A reach depth follows the flow through the reach, so like a lake stage it is a dependent variable that the Streamflow Routing (SFR) Package solves outside the groundwater flow matrix. The adjoint system is bordered in the same way as for a lake, described in Chapter~\ref{ch:lake}, with one equation per reach. What distinguishes the stream case is that those equations are not independent of one another: they carry the routing of water from reach to reach.
+A reach depth follows the flow through the reach, so like a lake stage it is a dependent variable that the Streamflow Routing (SFR) Package solves outside the groundwater flow matrix. The adjoint system is bordered in the same way as for a lake, described in Chapter~\ref{ch:lake}, with one equation per reach. What distinguishes the stream case is that those equations are not independent of one another: they contain the routing of water from reach to reach.
 
-\section*{Reach equation}
+\section*{Reach water balance}
 
 \mf{} sets the depth $d$ of a reach so that the Manning discharge equals the mean of the flow entering and leaving it,
 
@@ -11,7 +11,7 @@ A reach depth follows the flow through the reach, so like a lake stage it is a d
 	Q_{\mathrm{out}} = Q_{\mathrm{in}} - Q_{\mathrm{leak}},
 \end{equation}
 
-\noindent where $Q_{\mathrm{leak}}$ is the exchange with the aquifer (L$^{3}$T$^{-1}$) and $d$ is the reach depth (L). For a reach without a cross section the wetted perimeter is the reach width, which carries no dependence on depth, so the discharge is a power of the depth,
+\noindent where $Q_{\mathrm{leak}}$ is the exchange with the aquifer (L$^{3}$T$^{-1}$) and $d$ is the reach depth (L). For a reach without a cross section the wetted perimeter is the reach width, which does not depend on depth, so the discharge is a power of the depth,
 
 \begin{equation}
 	\label{eqn:sfr-manning}
@@ -120,7 +120,7 @@ The same model was run again with a trapezoidal cross section on every reach. Th
 
 \section*{Diversions}
 
-A diversion takes water out of the flow a reach passes on, under one of four rules. Writing $v$ for the rate the diversion is given (L$^{3}$T$^{-1}$, or dimensionless for a fraction) and $q$ for the flow available to it when its turn comes (L$^{3}$T$^{-1}$), the rules and the derivative each carries are given in Table~\ref{tab:sfr-rules}.
+A diversion takes water out of the flow a reach passes on, under one of four rules. Writing $v$ for the rate the diversion is given (L$^{3}$T$^{-1}$, or dimensionless for a fraction) and $q$ for the flow available to it when its turn comes (L$^{3}$T$^{-1}$), the rules and their derivatives are given in Table~\ref{tab:sfr-rules}.
 
 \begin{table}[htb]
 	\centering
@@ -144,7 +144,7 @@ Three of the four are piecewise, so the derivative steps where the rule switches
 
 Which rule is in effect cannot be read from the simulation, because \mf{} keeps it as text rather than among the quantities it exposes. It does not have to be. The flow available to a diversion, the rate it was given, and the flow it took are all recoverable, and those three determine the derivative. Where two rules give the same diverted flow they also give the same derivative: \texttt{THRESHOLD} and \texttt{UPTO} both hold at the rate once the flow exceeds it, and \texttt{THRESHOLD} and \texttt{EXCESS} both take nothing below it. The rule itself can therefore stay unknown.
 
-The diversions of a reach are applied in turn, each taking from what the one before it left, so writing $g_{i}$ for the derivative of diversion $i$ the flow passed on to the reaches below carries
+The diversions of a reach are applied in turn, each taking from what the one before it left, so writing $g_{i}$ for the derivative of diversion $i$ the flow passed on to the reaches below has the derivative
 
 \begin{equation}
 	\label{eqn:sfr-passed}

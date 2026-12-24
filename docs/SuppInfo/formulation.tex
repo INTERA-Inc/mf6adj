@@ -1,6 +1,6 @@
 The adjoint solution is taken from the matrix \mf{} assembled while it solved the flow model. Whether that matrix is the derivative of the flow equations, or only the operator used to iterate toward their solution, depends on the formulation the flow model was run under. This chapter describes when a sensitivity is exact, when it is a partial derivative, and what \adj{} reports.
 
-\section*{Two matrices}
+\section*{Standard and Newton-Raphson formulations}
 
 A cell that converts between confined and unconfined carries a transmissivity that follows the head, because the saturated thickness does. Writing the flow between cells $n$ and $m$ as
 
@@ -9,7 +9,7 @@ A cell that converts between confined and unconfined carries a transmissivity th
 	Q_{nm} = C_{nm}(h)\left( h_{m} - h_{n} \right),
 \end{equation}
 
-\noindent where $C_{nm}$ is the conductance between the two cells (L$^{2}$T$^{-1}$), the derivative of the residual with respect to the head carries two terms,
+\noindent where $C_{nm}$ is the conductance between the two cells (L$^{2}$T$^{-1}$), the derivative of the residual with respect to the head has two terms,
 
 \begin{equation}
 	\label{eqn:formulation-jacobian}
@@ -22,7 +22,7 @@ Under the Newton-Raphson formulation \mf{} assembles both terms of equation~\ref
 
 The adjoint needs that derivative. Given the first term alone it returns a partial derivative, holding the transmissivity fixed in the same way that holding a lake stage fixed returns a partial derivative (Chapter~\ref{ch:lake}).
 
-\section*{How far it is out}
+\section*{Size of the error}
 
 A single-layer unconfined model was pumped by a well against a general-head boundary, and the sensitivity of a head to the well rate compared with a central difference. The model was run twice at each rate, once under each formulation.
 
@@ -46,12 +46,12 @@ A single-layer unconfined model was pumped by a well against a general-head boun
 
 The error under the standard formulation grows as the cell empties, which is what the neglected term in equation~\ref{eqn:formulation-jacobian} would give: the conductance follows the head most steeply where the saturated thickness is least. A confined model is unaffected, because there the conductance does not follow the head at all and the two matrices are the same.
 
-A second head-dependent term compounds this. A well given \texttt{AUTO\_FLOW\_REDUCE} has its rate scaled by a smooth function of the head in its cell, and that dependence is likewise carried into the matrix only under the Newton-Raphson formulation. On the same model the sensitivity was in error by 146 percent with the reduction active and the standard formulation in use, against 10 percent for the same model with no reduction at all. Under the Newton-Raphson formulation the reduced well is exact, matching a central difference to six figures, where neglecting the reduction entirely would be out by a factor of nearly five.
+A second head-dependent term compounds this. A well given \texttt{AUTO\_FLOW\_REDUCE} has its rate scaled by a smooth function of the head in its cell, and the flow equations likewise contain that dependence only under the Newton-Raphson formulation. On the same model the sensitivity was in error by 146 percent with the reduction active and the standard formulation in use, against 10 percent for the same model with no reduction at all. Under the Newton-Raphson formulation the reduced well is exact, matching a central difference to six figures, where neglecting the reduction entirely would be out by a factor of nearly five.
 
-\section*{What is reported}
+\section*{Warnings}
 
-\adj{} reports a flow model that has convertible cells and was not run under the Newton-Raphson formulation, and reports a reduced well separately, rather than returning either as though it were exact. Neither is reported for a model run under Newton-Raphson, where both are carried.
+\adj{} reports a flow model that has convertible cells and was not run under the Newton-Raphson formulation, and reports a reduced well separately, rather than returning either as though it were exact. Neither is reported for a model run under Newton-Raphson, where the flow equations contain both.
 
-\section*{Limitation}
+\section*{Limitations}
 
 The neglected term is not recovered. It cannot be taken from the Newton-Raphson assembly, because the two formulations do not solve the same discrete equations: the Newton-Raphson formulation weights the conductance upstream, and the converged heads of the two runs differ. Recovering it means differentiating the conductance the standard formulation actually used, which is one of three cell-averaging schemes, over horizontal, vertical, and vertically staggered connections. Running the flow model under the Newton-Raphson formulation is the shorter path to an exact sensitivity, and is what \adj{} recommends where it reports the condition.

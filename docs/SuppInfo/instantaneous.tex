@@ -1,6 +1,6 @@
 A performance measure is declared in the adjoint input file with one of three forms. The \emph{direct} form accumulates a quantity, the \emph{residual} form accumulates the squared difference between a quantity and an observed counterpart, and the \emph{instantaneous} form treats each observation time on its own. This chapter describes the third, and is explicit about what it does and does not answer.
 
-\section*{What it computes}
+\section*{Definition}
 
 The adjoint solution runs backward through the saved time steps, and the storage terms of Chapter~\ref{ch:storage} pass the result of one step to the step before it. A direct measure keeps that passing, so the adjoint state it reports at time step $k$ is the derivative of the accumulated measure, carrying the influence of every observation that follows.
 
@@ -22,11 +22,11 @@ The measure value itself is the time-weighted mean of the observed steps,
 
 \noindent rather than the sum equation~\ref{eqn:pm} gives.
 
-\section*{Where it agrees with a direct measure}
+\section*{Agreement with a direct measure}
 
 The two forms differ only where there is something to pass backward, which gives two cases in which they agree exactly.
 
-A steady-state time step has no storage, so nothing is carried and the question a direct measure asks is already the question an instantaneous measure asks. The last time step solved agrees for the same reason: the adjoint begins there, so nothing has fed back into it yet.
+A steady-state time step has no storage, so nothing is passed backward and the question a direct measure asks is already the question an instantaneous measure asks. The last time step solved agrees for the same reason: the adjoint begins there, so nothing has fed back into it yet.
 
 Figure~\ref{fig:instantaneous} shows both. The sensitivity of a head to a well rate was computed with each form on a model whose first stress period is steady state and whose remaining five are transient, with an observation at every time step. The two agree through the steady period and again at the final step, and differ at the twenty transient steps between them, where the direct form carries the influence of the later observations and the instantaneous form does not.
 
@@ -37,13 +37,13 @@ Figure~\ref{fig:instantaneous} shows both. The sensitivity of a head to a well r
 	\label{fig:instantaneous}
 \end{figure}
 
-\section*{What it is for}
+\section*{Uses}
 
-The map of equation~\ref{eqn:inst-kernel} answers a question about the present: where does a stress applied now have the most effect on the measured quantity now. Held against a stream or a lake, it locates the cells whose pumping is felt immediately by that boundary, which is the quantity a short-horizon management problem is written in terms of. It is also inexpensive, because only the observed steps are solved: a measure observed at one time in a two hundred step simulation costs one solve rather than two hundred.
+The map of equation~\ref{eqn:inst-kernel} answers a question about the present: where does a stress applied now have the most effect on the measured quantity now. Applied to a stream or a lake, it locates the cells whose pumping is felt immediately by that boundary, which is the quantity a short-horizon management problem is written in terms of. It is also inexpensive, because only the observed steps are solved: a measure observed at one time in a two hundred step simulation costs one solve rather than two hundred.
 
 The independence of the observed steps is the other reason to prefer it. Every entry of an instantaneous measure reports the same map it would report alone, so the entries of one measure can be read as separate answers. The entries of a direct measure cannot, because each carries the influence of those after it.
 
-\section*{What it is not for}
+\section*{Limitations}
 
 An instantaneous measure does not give the response of the measured quantity to a stress applied at an earlier time. That response is what makes drawdown deepen while a well runs, and it is carried by exactly the passing between time steps that this form drops. Adding the maps of successive steps together does not recover it, because each map reports the effect of a stress applied within its own step and none of them reports the effect that stress continues to have afterward.
 

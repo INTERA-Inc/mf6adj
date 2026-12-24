@@ -2,7 +2,7 @@ Storage is the only term in the groundwater flow equations that connects one tim
 
 \section*{Coupling between time steps}
 
-The right-hand side at time step $k$ depends on the head at step $k-1$ through the storage terms. Differentiating the adjoint problem with respect to that earlier head gives the term that carries the later adjoint state backward, which is what an instantaneous measure drops (Chapter~\ref{ch:instantaneous}). Writing it per cell,
+The right-hand side at time step $k$ depends on the head at step $k-1$ through the storage terms. Differentiating the adjoint problem with respect to that earlier head gives the term that passes the later adjoint state backward, which is what an instantaneous measure drops (Chapter~\ref{ch:instantaneous}). Writing it per cell,
 
 \begin{equation}
 	\label{eqn:drhsdh}
@@ -15,7 +15,7 @@ The right-hand side at time step $k$ depends on the head at step $k-1$ through t
 
 The quantity in equation~\ref{eqn:drhsdh} is formed while the forward model runs and stored with that time step. It is paired with the adjoint state of the \emph{following} step, so the saturation it requires is the one at the step where it is formed, which the following step sees as the previous saturation.
 
-\section*{Selecting the contributions}
+\section*{Storage contributions}
 
 \mf{} does not apply both contributions at once. The selection is made on the saturation of the cell at the previous time step, and it depends on the options in effect \citep{langevin2017}.
 
@@ -54,9 +54,9 @@ A cell that is not convertible is treated as full at all times, and equation~\re
 
 Equations~\ref{eqn:dsy} through \ref{eqn:dss-confined} are complementary on the same test. Specific storage acts where the cell was full, specific yield where it was not.
 
-\section*{Sensitivity to the storage parameters}
+\section*{Parameter sensitivities}
 
-The terms above carry the adjoint solution backward through time. Specific storage and specific yield are also parameters of the flow model in their own right, and a performance measure has a sensitivity to each. They are reported separately, because they describe different water: specific storage the water an aquifer yields by compressing while it stays full, specific yield the water it drains from the pore space as the water table falls. A model calibrated against one is not thereby calibrated against the other.
+The terms above pass the adjoint solution backward through time. Specific storage and specific yield are also parameters of the flow model in their own right, and a performance measure has a sensitivity to each. They are reported separately, because they describe different water: specific storage the water an aquifer yields by compressing while it stays full, specific yield the water it drains from the pore space as the water table falls. A model calibrated against one is not thereby calibrated against the other.
 
 Both follow from the same flows. Differentiating the specific-storage flow of equation~\ref{eqn:drhsdh} with respect to $S_s$ gives
 
@@ -140,10 +140,10 @@ The sensitivities to the storage parameters themselves were checked on the same 
 	\end{tabular}
 \end{table}
 
-Equation~\ref{eqn:dqdsy} is the difference between the saturations at the two ends of the step, so taking both from the same end leaves it identically zero and there is no specific-yield sensitivity to report. The saturation the first time step starts from is the one the initial heads imply, and reading it before the flow model has formed it, when the array still holds the value it was allocated with, is enough on its own to change the sign of the summed specific-storage sensitivity.
+Equation~\ref{eqn:dqdsy} is the difference between the saturations at the two ends of the step, so taking both from the same end leaves it identically zero and there is no specific-yield sensitivity to report. The saturation the first time step starts from is the one the initial heads imply, and reading it before the flow model has formed it, when it still has the value it was initialized to, is enough on its own to change the sign of the summed specific-storage sensitivity.
 
 The error is largest under \texttt{SS\_CONFINED\_ONLY} because that option removes the term entirely rather than reducing it, so the difference between applying and not applying it is the whole term. The size of the error in a given model scales with $S_s \Delta z$ relative to $S_y$: where a model sets $S_s$ such that $S_s \Delta z$ is comparable to or larger than $S_y$, an unselected specific-storage term dominates the coupling between time steps.
 
-\section*{Limitation}
+\section*{Limitations}
 
-The \texttt{ORIGINAL\_SPECIFIC\_STORAGE} option, which restores the formulation used before \mf{} version 6.1.3, is not supported. Its previous-head derivative carries a term in the previous head itself in addition to the saturation, and \adj{} reports the option as unsupported rather than approximating it.
+The \texttt{ORIGINAL\_SPECIFIC\_STORAGE} option, which restores the formulation used before \mf{} version 6.1.3, is not supported. Its previous-head derivative contains a term in the previous head itself in addition to the saturation, and \adj{} reports the option as unsupported rather than approximating it.

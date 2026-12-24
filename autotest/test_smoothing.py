@@ -19,6 +19,11 @@ Cases:
                                   difference of the cubic saturation.
   - test_cubic_derivative_outside : the cubic derivative is zero below and above
                                   the interval.
+  - test_linear_derivative      : the slope of the saturation with no rounding is
+                                  one over the thickness inside the interval and
+                                  zero outside it.
+  - test_interval_derivatives   : the slopes with the top and bottom are central
+                                  differences, for the linear and cubic forms.
 """
 
 import pathlib as pl
@@ -37,6 +42,8 @@ from mf6adj.utils.utils_smoothing import (
     SATURATION_EPS,
     cubic_saturation,
     cubic_saturation_derivative,
+    interval_derivatives,
+    linear_saturation_derivative,
     quadratic_saturation,
     quadratic_saturation_derivative,
     quadratic_saturation_scalar,
@@ -164,3 +171,31 @@ def test_cubic_derivative_outside():
     slope = cubic_saturation_derivative(top, bot, x, -1.0, 2.0)
     np.testing.assert_array_equal(slope[:3], 0.0)
     assert slope[3] > 0.0
+
+
+def test_linear_derivative():
+    """The slope is one over the thickness inside, and zero outside."""
+    x = np.array([-1.0, 1.0, 2.0, 4.999, 5.0, 7.0])
+    expected = np.array([0.0, 0.25, 0.25, 0.25, 0.0, 0.0])
+    assert np.array_equal(linear_saturation_derivative(5.0, 1.0, x), expected)
+
+
+@pytest.mark.parametrize("form", ["linear", "cubic"])
+def test_interval_derivatives(form):
+    """The slopes with the ends of the interval are central differences."""
+    if form == "linear":
+
+        def sat(top, bot, x):
+            return quadratic_saturation(top, bot, x, eps=0.0)
+
+        slope = linear_saturation_derivative
+    else:
+        sat, slope = cubic_saturation, cubic_saturation_derivative
+    top, bot = 7.0, 3.0
+    x = np.linspace(3.1, 6.9, 39)
+    dtop, dbot = interval_derivatives(slope(top, bot, x), top, bot, x)
+    d = 1.0e-6
+    expected_top = (sat(top + d, bot, x) - sat(top - d, bot, x)) / (2.0 * d)
+    expected_bot = (sat(top, bot + d, x) - sat(top, bot - d, x)) / (2.0 * d)
+    assert np.allclose(dtop, expected_top, rtol=1.0e-7, atol=1.0e-9)
+    assert np.allclose(dbot, expected_bot, rtol=1.0e-7, atol=1.0e-9)

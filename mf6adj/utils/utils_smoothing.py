@@ -178,3 +178,51 @@ def cubic_saturation_derivative(top, bot, x, c1=-2.0, c2=3.0) -> np.ndarray:
     s = w / b
     y = (c1 * 3.0 / b**3) * w**2 + (c2 * 2.0 / b**2) * w
     return np.where((s >= 0.0) & (s < 1.0), y, 0.0)
+
+
+def linear_saturation_derivative(top, bot, x) -> np.ndarray:
+    """Return the slope with head of the saturation with no rounding.
+
+    The saturation is :func:`quadratic_saturation` with ``eps`` of zero. The
+    slope is zero outside the interval, where the saturation does not change.
+
+    Parameters
+    ----------
+    top, bot : ndarray
+        Top and bottom of the interval, with top above bottom.
+    x : ndarray or float
+        Head the slope is taken at.
+
+    Returns
+    -------
+    ndarray
+        Slope of the saturation with respect to ``x``.
+    """
+    w = np.asarray(x - bot, dtype=float)
+    b = np.asarray(top - bot, dtype=float)
+    s = w / b
+    return np.where((s >= 0.0) & (s < 1.0), 1.0 / b, 0.0)
+
+
+def interval_derivatives(slope, top, bot, x) -> tuple:
+    """Return the slopes of a saturation with the top and bottom of its interval.
+
+    A saturation that is a function of the fraction ``(x - bot) / (top - bot)``
+    follows the ends of the interval through its slope with ``x``.
+
+    Parameters
+    ----------
+    slope : ndarray
+        Slope of the saturation with respect to ``x``.
+    top, bot : ndarray
+        Top and bottom of the interval, with top above bottom.
+    x : ndarray or float
+        Head the slope was taken at.
+
+    Returns
+    -------
+    tuple[ndarray, ndarray]
+        Slopes with respect to the top and to the bottom.
+    """
+    fraction = np.asarray(x - bot, dtype=float) / np.asarray(top - bot, dtype=float)
+    return -slope * fraction, slope * (fraction - 1.0)

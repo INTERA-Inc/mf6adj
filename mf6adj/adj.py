@@ -19,7 +19,7 @@ from .advanced_packages import (
     maw_forward_terms,
     sfr_forward_terms,
 )
-from .packages import hfb, storage
+from .packages import hfb, storage, uzf
 from .packages.head_dependent import DRAIN_CORNER_TOL
 from .pm import AdjointSolveError, PerfMeas, PerfMeasRecord
 from .utils.utils import _utils_cd
@@ -347,7 +347,7 @@ class Mf6Adj:
                 + f"({', '.join(offending)}), which is specified rather than "
                 + "calculated from head. That flow does not respond to head, so "
                 + "its sensitivity is zero everywhere. Measure a head-dependent "
-                + "boundary, such as drn6, ghb6, riv6, evt6, sfr6, or lak6, or "
+                + "boundary, such as drn6, ghb6, riv6, evt6, uzf6, sfr6, or lak6, or "
                 + "measure head directly."
             )
 
@@ -1063,6 +1063,16 @@ class Mf6Adj:
                                     data_dict[tag].update(
                                         maw_forward_terms(
                                             self._gwf, self._gwf_name, tag
+                                        )
+                                    )
+                                if package_type == "uzf6":
+                                    data_dict[tag].update(
+                                        uzf.forward_terms(
+                                            self._gwf,
+                                            self._gwf_name,
+                                            tag,
+                                            head,
+                                            steady=int(iss[0]) != 0,
                                         )
                                     )
                 attr_dict = {

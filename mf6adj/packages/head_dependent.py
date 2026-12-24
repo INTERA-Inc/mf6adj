@@ -16,6 +16,7 @@ import numpy as np
 from ..utils.utils_smoothing import (
     cubic_saturation,
     cubic_saturation_derivative,
+    linear_saturation_derivative,
     quadratic_saturation,
 )
 
@@ -112,15 +113,13 @@ def drain_depth_scaling(head, elev, depth, cubic):
     head = np.asarray(head, dtype=float)
     top = np.maximum(elev + depth, elev)
     bot = np.minimum(elev + depth, elev)
-    thick = top - bot
     if cubic:
         factor = cubic_saturation(top, bot, head, c1=-1.0, c2=2.0)
         dfactor = cubic_saturation_derivative(top, bot, head, c1=-1.0, c2=2.0)
     else:
         # with no rounding the factor is linear over the interval
         factor = quadratic_saturation(top, bot, head, eps=0.0)
-        s = (head - bot) / thick
-        dfactor = np.where((s >= 0.0) & (s < 1.0), 1.0 / thick, 0.0)
+        dfactor = linear_saturation_derivative(top, bot, head)
     return bot, factor, dfactor
 
 
@@ -161,6 +160,64 @@ def drain_depth_hcof(group, hcof, head):
     adjusted = np.array(hcof, dtype=float)
     adjusted[with_depth] += cond[with_depth] * dfactor * (bot - h)
     return adjusted
+
+
+# the prefixes of the datasets that contain the head derivative of a package's
+# exchange that its hcof and the assembled flow equations do not include
+HEAD_TERM_PREFIXES = ("lake", "uzf")
+
+
+def measure_hcof(group, hcof) -> np.ndarray:
+    """Return a package's hcof plus the head derivative it lacks.
+
+    A lake's exchange follows the head through its conductance, and a UZF
+    cell's through its smoothing functions, as well as through the head
+    difference; the hcof contains only the coefficient of the head in a linear
+    form of the exchange.
+    """
+    for prefix in HEAD_TERM_PREFIXES:
+        if f"{prefix}_dterm_h" in group:
+            return hcof + group[f"{prefix}_dterm_h"][:]
+    return hcof
+
+
+def matrix_head_terms(sol_dataset, gwf_package_dict, nrow, fixed_nodes) -> np.ndarray:
+    """Return the diagonal terms that correct the matrix to the exchange derivatives.
+
+    Under the standard formulation MODFLOW uses a lake connection's
+    conductance from the previous iteration, and its Newton terms for UZF are
+    not the derivative of the exchange, so the difference is added to the
+    diagonal.
+
+    Parameters
+    ----------
+    sol_dataset : h5py.Group
+        Forward-solution group for one time step.
+    gwf_package_dict : dict
+        Mapping of package types to package names.
+    nrow : int
+        Number of rows in the matrix.
+    fixed_nodes : ndarray
+        Zero-based nodes held at a constant head, whose rows are not
+        corrected.
+
+    Returns
+    -------
+    ndarray
+        The term for each row's diagonal.
+    """
+    diagonal = np.zeros(int(nrow))
+    for pnames in gwf_package_dict.values():
+        for pname in pnames:
+            if pname not in sol_dataset:
+                continue
+            grp = sol_dataset[pname]
+            for prefix in HEAD_TERM_PREFIXES:
+                name = f"{prefix}_dterm_h_matrix"
+                if name in grp:
+                    np.add.at(diagonal, grp["nodelist"][:] - 1, grp[name][:])
+    diagonal[fixed_nodes] = 0.0
+    return diagonal
 
 
 def lam_drhs_dbnd(

@@ -23,7 +23,7 @@ from scipy.sparse.linalg import (
 
 from .advanced_packages import LakeCoupling, MawCoupling, SfrCoupling
 from .advanced_packages import lake as lake_terms
-from .packages import head_dependent, hfb, npf, recharge, well
+from .packages import head_dependent, hfb, npf, recharge, uzf, well
 from .packages.head_dependent import (
     DRAIN_CORNER_TOL,
     drain_depth_hcof,
@@ -770,11 +770,15 @@ class PerfMeas:
         # a reduced well rate is reported once per package, not once per step
         warned_flow_reduce = set()
         warned_drain_depth = set()
+        warned_uzf = set()
         for ptype, pnames in gwf_package_dict.items():
             if ptype in bnd_dict:
                 for pname in pnames:
                     for idx, aname in bnd_dict[ptype].items():
                         comp_bnd_results[pname + "_" + aname] = np.zeros(nnodes)
+        for pname in gwf_package_dict.get("uzf6", []):
+            for aname in uzf.PARAMETERS:
+                comp_bnd_results[pname + "_" + aname] = np.zeros(nnodes)
 
         # length of the step already solved, which is the one being carried back
         dt_next = None
@@ -885,13 +889,13 @@ class PerfMeas:
                     chd_nodelist.extend(nodelist)
             chd_nodelist = np.array(chd_nodelist, dtype=int)
 
-            # the part of a lake exchange that follows the head through the
-            # connection conductance, where the matrix does not hold it
-            lake_diagonal = lake_terms.matrix_head_terms(
+            # correct the diagonal to the head derivative of lake and UZF
+            # exchanges, which the assembled flow equations do not contain
+            head_diagonal = head_dependent.matrix_head_terms(
                 hdf[sol_key], gwf_package_dict, amat.shape[0], chd_nodelist
             )
-            if lake_diagonal.any():
-                amat = (amat + sparse.diags(lake_diagonal)).tocsr()
+            if head_diagonal.any():
+                amat = (amat + sparse.diags(head_diagonal)).tocsr()
 
             maw_blocks = self._maw.blocks(
                 hdf[sol_key], gwf_package_dict, is_newton, chd_nodelist
@@ -1386,6 +1390,11 @@ class PerfMeas:
             # zero out the adj state for chd nodes
             lamb[chd_nodelist] = 0.0
 
+            # under Newton a dry cell still passes the water a UZF cell applies
+            # to it down to the cell below, so the UZF sensitivities use its
+            # state before it is zeroed
+            lamb_uzf = lamb.copy()
+
             # zero out the adj state for dry cells, as for chd. Nothing flows
             # through a cell holding no water, and its diagonal can fall below
             # the storage term carrying the state back, which multiplies it
@@ -1606,6 +1615,22 @@ class PerfMeas:
                             )
                         )
 
+            for pname in gwf_package_dict.get("uzf6", []):
+                if pname not in hdf[sol_key]:
+                    continue
+                group = hdf[sol_key][pname]
+                self.__warn_uzf(group, pname, is_transient, warned_uzf)
+                direct_weights = {
+                    pfr.inode: pfr.weight
+                    for pfr in self._entries
+                    if pfr.kperkstp == kk and pfr.pm_type == pname
+                }
+                for aname, sens in uzf.parameter_sensitivities(
+                    group, lamb_uzf, direct_weights, chd_nodelist
+                ).items():
+                    comp_bnd_results[pname + "_" + aname] += sens * w
+                    data[pname + "_" + aname] = sens
+
             data["lambda"] = lamb
             data["head"] = hdf[sol_key]["head"][:]
             msg = (
@@ -1718,6 +1743,47 @@ class PerfMeas:
 
         return df
 
+    def __warn_uzf(self, group, pname, is_transient, warned) -> None:
+        """Warn, once per package and cause, where UZF sensitivities are approximate.
+
+        Parameters
+        ----------
+        group : h5py.Group
+            Forward-solution group for the UZF package at this time step.
+        pname : str
+            UZF package name.
+        is_transient : bool
+            Whether the time step is transient.
+        warned : set
+            What has already been reported, updated in place.
+        """
+        reasons = {
+            "transient": (
+                is_transient,
+                "routes recharge through the unsaturated zone in transient "
+                "steps; the adjoint uses the recharge of the forward run, "
+                "so it has no sensitivities and does not change with the head",
+            ),
+            "stacked": (
+                bool(group["uzf_stacked"][0]),
+                "passes water and potential evapotranspiration from cells to "
+                "the cells below them; the adjoint uses the amounts of the "
+                "forward run",
+            ),
+            "mover": (
+                bool(group["uzf_mover"][0]),
+                "sends water to or receives it from the mover; the adjoint "
+                "uses the flows of the forward run",
+            ),
+        }
+        for key, (applies, reason) in reasons.items():
+            if not applies or (pname, key) in warned:
+                continue
+            warned.add((pname, key))
+            self.logger.logger.warning(
+                f"UZF package '{pname}' {reason}. The sensitivities are approximate."
+            )
+
     def __pm_available(self, kk) -> bool:
         """Return whether a performance measure entry exists for a given time.
 
@@ -1798,8 +1864,9 @@ class PerfMeas:
                         )
                     # a drain's drainage-depth scaling follows the head too
                     hcof = drain_depth_hcof(sol_dataset[pfr.pm_type], hcof, head)
-                    # and a lake's conductance follows the head
-                    hcof = lake_terms.measure_hcof(sol_dataset[pfr.pm_type], hcof)
+                    # and so do a lake's conductance and a UZF cell's smoothing
+                    # functions
+                    hcof = head_dependent.measure_hcof(sol_dataset[pfr.pm_type], hcof)
                     # A cell can carry more than one boundary from the same
                     # package - a lake connected both vertically and
                     # horizontally to it - and the measure sums the flow through

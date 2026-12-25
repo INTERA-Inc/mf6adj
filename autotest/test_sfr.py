@@ -19,6 +19,11 @@ Cases:
                        together, under either formulation.
   - free_reaches     : reaches with their own depth, with and without a lake,
                        under either formulation.
+  - storage_warned   : reach storage, which the adjoint omits, is reported once
+                       where the STORAGE option is set.
+  - simple_reach     : a reach with a specified stage, above and between free
+                       reaches and below its streambed, passes on what reaches
+                       it less a leakage that follows the head beneath it.
   - branching        : a stream that splits sends its flow on in the shares the
                        reaches below it are given.
   - xs_rating        : the cross-section rating reproduces the discharge the
@@ -612,11 +617,15 @@ def test_sfr_with_lake(tmp_path, newton):
     )
 
 
-def _build_free_reaches(ws, well_rate, newton, lake=True, edge_head=1.0):
+def _build_free_reaches(
+    ws, well_rate, newton, lake=True, edge_head=1.0, simple=None, storage=False
+):
     """Build a stream whose middle reaches have their own depth.
 
     Two confined layers drain to heads held at the left and right edges. A
     lake over the upper layer raises the water table under the stream.
+    ``simple`` gives the reaches whose stage is specified, and the stage.
+    ``storage`` routes the flow as a kinematic wave.
     """
     ws = pl.Path(ws)
     if ws.exists():
@@ -683,7 +692,15 @@ def _build_free_reaches(ws, well_rate, newton, lake=True, edge_head=1.0):
         nreaches=nreach,
         packagedata=packagedata,
         connectiondata=connectiondata,
-        perioddata={0: [[0, "inflow", 500.0]]},
+        perioddata={
+            0: [[0, "inflow", 500.0]]
+            + [
+                row
+                for n, stage in (simple or {}).items()
+                for row in ([n, "status", "simple"], [n, "stage", stage])
+            ]
+        },
+        storage=storage,
         pname="sfr-1",
     )
     if lake:
@@ -730,6 +747,63 @@ def _free_reach_sensitivity(tmpdir, **kwargs):
         for name, step in (("plus", 1.0), ("minus", -1.0))
     ]
     return adjoint, (heads[0] - heads[1]) / 2.0, free
+
+
+def _simple_reach_sensitivity(tmpdir, **kwargs):
+    """Return head and exchange sensitivities to the well rate, and central
+    differences, for a stream with a reach whose stage is specified."""
+    measures = (
+        "begin performance_measure head\n"
+        "1 1 1 5 7 head direct 1.0 -1.0e+30\n"
+        "end performance_measure\n"
+        "begin performance_measure ex\n"
+        + "".join(f"1 1 1 2 {c} sfr-1 direct 1.0 -1.0e+30\n" for c in (6, 7, 8))
+        + "end performance_measure\n"
+    )
+    values = {}
+    for name, rate in (("base", -30.0), ("plus", -29.0), ("minus", -31.0)):
+        ws = _build_free_reaches(tmpdir / name, rate, **kwargs)
+        (ws / "test.adj").write_text(measures)
+        _solve(ws)
+        path = sorted(glob.glob(str(ws / "fr_*.hd5")))[-1]
+        with h5py.File(path, "r") as hf:
+            key = [k for k in hf if k.startswith("solution_")][-1]
+            group = hf[key]["sfr-1"]
+            exchange = float(np.sum(group["simvals"][2:5]))
+            free = group["reach_is_free"][:]
+        head = flopy.utils.HeadFile(ws / "fr.hds").get_data()[0, 4, 6]
+        values[name] = (head, exchange, free)
+        if name == "base":
+            adjoint = []
+            for pm in ("head", "ex"):
+                with h5py.File(ws / f"adjoint_solution_{pm}.hd5", "r") as hf:
+                    adjoint.append(float(hf["composite"]["wel6_q"][0, 7, 7]))
+    finite_difference = [
+        (values["plus"][i] - values["minus"][i]) / 2.0 for i in range(2)
+    ]
+    return adjoint, finite_difference, values["base"][2]
+
+
+@pytest.mark.parametrize(
+    "reach, stage, newton",
+    [(1, 3.5, False), (1, 3.5, True), (2, 4.0, False), (1, 2.5, False)],
+)
+def test_simple_reach(tmp_path, reach, stage, newton):
+    """A reach with a specified stage, upstream of and between free reaches.
+
+    Its outflow follows the head beneath it, and it passes on the flow of the
+    reaches above it. A stage of 2.5 is below the streambed, so the reach
+    leaks all it receives.
+    """
+    adjoint, finite_difference, free = _simple_reach_sensitivity(
+        tmp_path, newton=newton, lake=False, edge_head=6.0, simple={reach: stage}
+    )
+    assert not free[reach], "a reach with a specified stage has no depth to solve"
+    assert free.sum() >= 1, "no reach has a depth of its own"
+    for name, a, fd in zip(("head", "exchange"), adjoint, finite_difference):
+        assert np.isclose(a, fd, rtol=1e-4), (
+            f"{name}: adjoint {a:.6e}, finite difference {fd:.6e}"
+        )
 
 
 @pytest.mark.parametrize("newton", [False, True])
@@ -1064,6 +1138,40 @@ def test_sfr_diversion(tmp_path, rule, rate):
     assert abs(adjoint - finite_difference) < 5.0e-5 * abs(finite_difference), (
         f"{rule} adjoint {adjoint} against a finite difference of {finite_difference}"
     )
+
+
+@pytest.mark.parametrize("storage", [False, True])
+def test_storage_warned(tmp_path, storage):
+    """Reach storage, which the adjoint omits, is reported where it is used."""
+
+    class Recorder:
+        def __init__(self):
+            self.messages = []
+
+        def warning(self, message):
+            self.messages.append(message)
+
+    ws = _build_free_reaches(
+        tmp_path, -30.0, newton=False, lake=False, edge_head=6.0, storage=storage
+    )
+    (ws / "test.adj").write_text(
+        "begin performance_measure pm\n"
+        "1 1 1 5 7 head direct 1.0 -1.0e+30\n"
+        "end performance_measure\n"
+    )
+    _solve(ws)
+    log = Recorder()
+    coupling = mf6adj.advanced_packages.sfr.SfrCoupling(logger=log)
+    path = sorted(glob.glob(str(ws / "fr_*.hd5")))[-1]
+    with h5py.File(path, "r") as hf:
+        key = [k for k in hf if k.startswith("solution_")][-1]
+        group = hf[key]["sfr-1"]
+        assert int(group["reach_storage"][0]) == int(storage)
+        coupling._warn_storage("sfr-1", group)
+        coupling._warn_storage("sfr-1", group)
+    assert len(log.messages) == int(storage)
+    if storage:
+        assert "STORAGE" in log.messages[0]
 
 
 def test_diversion_warned():

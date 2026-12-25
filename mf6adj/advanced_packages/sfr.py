@@ -88,8 +88,10 @@ def forward_terms(gwf, gwf_name: str, tag: str) -> dict:
         Depth, discharge, the derivative of discharge with respect to depth,
         the derivative of the leakage with respect to depth as a multiple of
         the conductance, and the reach network. ``reach_is_free`` marks a reach
-        whose depth is solved, as opposed to one that is dry or holds a
-        specified stage.
+        whose depth is solved, as opposed to one that is dry or has a specified
+        stage, and ``reach_is_simple`` a reach with a specified stage that
+        passes on what reaches it. ``reach_storage`` and ``reach_mover`` record
+        whether the STORAGE option and the mover are used.
     """
 
     pkg = PackageReader(gwf, gwf_name, tag, "MANNING")
@@ -158,7 +160,7 @@ def forward_terms(gwf, gwf_name: str, tag: str) -> dict:
     # A reach that gives up every drop it carries leaks its own inflow rather
     # than a head-dependent amount, which MODFLOW marks by leaving hcof at zero
     # while the reach still holds water. That leakage follows the reaches above
-    # it rather than its own stage, and that coupling is not formed here.
+    # it rather than its own stage, which the coupling forms from these flags.
     # A reach with a specified stage that leaks all it receives is reported at
     # zero depth, so for it the depth is not part of the test.
     flow_limited = (
@@ -326,9 +328,9 @@ class SfrCoupling(PackageCoupling):
             ),
             (
                 "reach_mover",
-                "reaches exchange water through the mover. That flow follows "
-                "the state of the package on the other side, and the derivative "
-                "is not formed",
+                "reaches exchange water through the mover. The water moved is "
+                "taken from the forward run, so how it would follow the heads "
+                "is omitted",
             ),
         )
         for flag, message in options:
@@ -417,6 +419,7 @@ class SfrCoupling(PackageCoupling):
                     # this reach leaks the whole flow it receives, so the
                     # measure follows the reaches above it
                     for kind, iup, share in self._upstream(block, ireach):
+                        # a reach with a specified stage has no depth
                         if kind != "depth":
                             continue
                         ddepth, _ = self._outflow_derivatives(block, iup)

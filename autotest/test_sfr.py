@@ -19,16 +19,18 @@ Cases:
                        together, under either formulation.
   - free_reaches     : reaches with their own depth, with and without a lake,
                        under either formulation.
-  - storage_warned   : reach storage, which the adjoint omits, is reported once
-                       where the STORAGE option is set.
+  - option_warned    : reach storage and the mover, which the adjoint takes
+                       from the forward run, are reported once where used.
   - mover_warned     : reaches that exchange water through the mover are
                        reported once.
   - simple_reach     : a reach with a specified stage, above and between free
                        reaches and below its streambed, passes on what reaches
                        it less a leakage that follows the head beneath it.
   - simple_chain     : a free reach directly below a reach with a specified
-                       stage, and a stream with no free reach whose specified
-                       stages feed a reach that leaks all it receives.
+                       stage, a stream with no free reach whose specified
+                       stages feed a reach that leaks all it receives, and a
+                       specified-stage reach that leaks all it receives above
+                       another.
   - branching        : a stream that splits sends its flow on in the shares the
                        reaches below it are given.
   - xs_rating        : the cross-section rating reproduces the discharge the
@@ -630,14 +632,22 @@ def test_sfr_with_lake(tmp_path, newton):
 
 
 def _build_free_reaches(
-    ws, well_rate, newton, lake=True, edge_head=1.0, simple=None, storage=False
+    ws,
+    well_rate,
+    newton,
+    lake=True,
+    edge_head=1.0,
+    simple=None,
+    storage=False,
+    mover=False,
 ):
     """Build a stream whose middle reaches have their own depth.
 
     Two confined layers drain to heads held at the left and right edges. A
     lake over the upper layer raises the water table under the stream.
     ``simple`` gives the reaches whose stage is specified, and the stage.
-    ``storage`` routes the flow as a kinematic wave.
+    ``storage`` routes the flow as a kinematic wave, and ``mover`` sends half
+    the outflow of the second reach to the third through the mover.
     """
     ws = pl.Path(ws)
     if ws.exists():
@@ -713,8 +723,17 @@ def _build_free_reaches(
             ]
         },
         storage=storage,
+        mover=mover,
         pname="sfr-1",
     )
+    if mover:
+        flopy.mf6.ModflowGwfmvr(
+            gwf,
+            maxmvr=1,
+            maxpackages=1,
+            packages=[("sfr-1",)],
+            perioddata={0: [("sfr-1", 1, "sfr-1", 2, "factor", 0.5)]},
+        )
     if lake:
         lconn = [
             [0, m, (1, i, j), "vertical", 0.1, 0.0, 0.0, 0.0, 0.0]
@@ -836,15 +855,19 @@ def _simple_chain_sensitivity(tmpdir, reaches, **kwargs):
 
 @pytest.mark.parametrize(
     "case",
-    ["free_below", "no_free"],
+    ["free_below", "no_free", "limited_above"],
 )
 def test_simple_chain(tmp_path, case):
     """A free reach directly below a reach with a specified stage, and a
     stream whose only reaches carrying water have specified stages above a
-    reach that leaks all it receives."""
+    reach that leaks all it receives, and a reach with a specified stage that
+    leaks all it receives above another, which then has no water."""
     if case == "free_below":
         kwargs = {"simple": {2: 7.0}}
         reaches = [3, 4]
+    elif case == "limited_above":
+        kwargs = {"simple": {2: 7.0, 3: 7.0}, "inflow": 1500.0, "bthick": 0.2}
+        reaches = [2, 3, 4]
     else:
         kwargs = {
             "simple": {0: 6.3, 1: 6.3, 2: 6.3},
@@ -860,6 +883,8 @@ def test_simple_chain(tmp_path, case):
     )
     if case == "free_below":
         assert free[3], "the reach below the specified stage has no depth"
+    elif case == "limited_above":
+        assert not free[2] and not free[3], "a specified-stage reach is free"
     else:
         assert not free.any(), "a reach solves its own depth"
     for name, a, fd in zip(("head", "exchange"), adjoint, finite_difference):
@@ -885,8 +910,9 @@ def test_simple_reach(tmp_path, reach, stage, newton):
     )
     assert not free[reach], "a reach with a specified stage has no depth to solve"
     assert free.sum() >= 1, "no reach has a depth of its own"
+    rtol = 1e-4 if newton else 1e-6
     for name, a, fd in zip(("head", "exchange"), adjoint, finite_difference):
-        assert np.isclose(a, fd, rtol=1e-4), (
+        assert np.isclose(a, fd, rtol=rtol), (
             f"{name}: adjoint {a:.6e}, finite difference {fd:.6e}"
         )
 
@@ -1225,9 +1251,10 @@ def test_sfr_diversion(tmp_path, rule, rate):
     )
 
 
-@pytest.mark.parametrize("storage", [False, True])
-def test_storage_warned(tmp_path, storage):
-    """Reach storage, which the adjoint omits, is reported where it is used."""
+@pytest.mark.parametrize("option", [None, "storage", "mover"])
+def test_option_warned(tmp_path, option):
+    """Reach storage and the mover, taken from the forward run, are reported
+    where they are used."""
 
     class Recorder:
         def __init__(self):
@@ -1237,7 +1264,13 @@ def test_storage_warned(tmp_path, storage):
             self.messages.append(message)
 
     ws = _build_free_reaches(
-        tmp_path, -30.0, newton=False, lake=False, edge_head=6.0, storage=storage
+        tmp_path,
+        -30.0,
+        newton=False,
+        lake=False,
+        edge_head=6.0,
+        storage=option == "storage",
+        mover=option == "mover",
     )
     (ws / "test.adj").write_text(
         "begin performance_measure pm\n"
@@ -1251,12 +1284,15 @@ def test_storage_warned(tmp_path, storage):
     with h5py.File(path, "r") as hf:
         key = [k for k in hf if k.startswith("solution_")][-1]
         group = hf[key]["sfr-1"]
-        assert int(group["reach_storage"][0]) == int(storage)
+        assert int(group["reach_storage"][0]) == int(option == "storage")
+        assert int(group["reach_mover"][0]) == int(option == "mover")
         coupling._warn_options("sfr-1", group)
         coupling._warn_options("sfr-1", group)
-    assert len(log.messages) == int(storage)
-    if storage:
+    assert len(log.messages) == int(option is not None)
+    if option == "storage":
         assert "STORAGE" in log.messages[0]
+    elif option == "mover":
+        assert "mover" in log.messages[0]
 
 
 def test_mover_warned():

@@ -125,7 +125,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Trigger RTD build via webhook
-        uses: dfm/rtds-action@58c0618e9399f159addc47395ec401686707e78a # v1.0.2
+        uses: dfm/rtds-action@e028de3bdec9ae8e4bda371425986df0fb6cc4bf # v1.1.0
         with:
           webhook_url: ${{ secrets.RTDS_WEBHOOK_URL }}
           webhook_token: ${{ secrets.RTDS_WEBHOOK_TOKEN }}

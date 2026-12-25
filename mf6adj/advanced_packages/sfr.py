@@ -101,6 +101,8 @@ def forward_terms(gwf, gwf_name: str, tag: str) -> dict:
     status = value("IBOUNDPAK")
     # set when the STORAGE option routes flow as a kinematic wave
     storage = np.atleast_1d(optional("ISTORAGE", 0, 1)).astype(int)
+    # set when reaches exchange water through the mover
+    mover = np.atleast_1d(optional("IMOVER", 0, 1)).astype(int)
     hcof = value("HCOF")
     dsflow = value("DSFLOW")
     width = value("WIDTH")
@@ -251,6 +253,7 @@ def forward_terms(gwf, gwf_name: str, tag: str) -> dict:
         "reach_ja": ja,
         "reach_ndiv": ndiv,
         "reach_storage": storage,
+        "reach_mover": mover,
         "reach_undetermined_diversion": undetermined,
     }
 
@@ -287,12 +290,6 @@ class SfrCoupling(PackageCoupling):
         """
         conditions = (
             (
-                "reach_flow_limited",
-                "{reaches} give up all of the water they carry. Their leakage "
-                "follows the reaches above them rather than their own stage, "
-                "and that coupling is not formed",
-            ),
-            (
                 "reach_undetermined_diversion",
                 "the flows at {reaches} leave the rule of a diversion open, "
                 "because two rules divert the same amount there and respond "
@@ -316,21 +313,34 @@ class SfrCoupling(PackageCoupling):
                 + ", so the sensitivity is approximate."
             )
 
-    def _warn_storage(self, pname: str, grp) -> None:
-        """Warn once where the reaches store water between time steps."""
-        if (pname, "reach_storage") in self._warned or "reach_storage" not in grp:
-            return
-        if int(np.max(grp["reach_storage"][:])) != 1:
-            return
-        self._warned.add((pname, "reach_storage"))
-        self._warn(
-            f"streamflow-routing package '{pname}': the STORAGE option routes "
-            "flow as a kinematic wave, so in a transient step the reaches store "
-            "water from one time step to the next. The adjoint treats the "
-            "reaches as storing nothing, so the effect of a stress on later "
-            "reach flows through that storage is omitted and the sensitivity "
-            "is approximate."
+    def _warn_options(self, pname: str, grp) -> None:
+        """Warn once where a package option is taken from the forward run."""
+        options = (
+            (
+                "reach_storage",
+                "the STORAGE option routes flow as a kinematic wave, so in a "
+                "transient step the reaches store water from one time step to "
+                "the next. The adjoint treats the reaches as storing nothing, so "
+                "the effect of a stress on later reach flows through that "
+                "storage is omitted",
+            ),
+            (
+                "reach_mover",
+                "reaches exchange water through the mover. That flow follows "
+                "the state of the package on the other side, and the derivative "
+                "is not formed",
+            ),
         )
+        for flag, message in options:
+            if (pname, flag) in self._warned or flag not in grp:
+                continue
+            if int(np.max(grp[flag][:])) != 1:
+                continue
+            self._warned.add((pname, flag))
+            self._warn(
+                f"streamflow-routing package '{pname}': {message}, so the "
+                "sensitivity is approximate."
+            )
 
     def blocks(self, sol_dataset, gwf_package_dict) -> list:
         """Return the reaches and the terms coupling them to the aquifer.
@@ -351,7 +361,7 @@ class SfrCoupling(PackageCoupling):
                 grp = sol_dataset[pname]
                 if "reach_is_free" not in grp:
                     continue
-                self._warn_storage(pname, grp)
+                self._warn_options(pname, grp)
                 free = grp["reach_is_free"][:] == 1
                 if "reach_is_simple" in grp:
                     simple = grp["reach_is_simple"][:] == 1
@@ -430,16 +440,25 @@ class SfrCoupling(PackageCoupling):
         what reaches it, so the reaches above it are followed too.
         """
         ia, ja, idir = block["ia"], block["ja"], block["idir"]
-        for icon in range(ia[ireach], ia[ireach + 1]):
-            if idir[icon] <= 0:
-                continue
-            iup = int(ja[icon])
-            fraction = share * float(block["fraction"][icon])
+
+        def above(n, scale):
+            return [
+                (int(ja[icon]), scale * float(block["fraction"][icon]))
+                for icon in range(ia[n], ia[n + 1])
+                if idir[icon] > 0
+            ]
+
+        # walked with a stack rather than by recursion, so that a long chain of
+        # reaches with a specified stage does not exhaust the recursion limit;
+        # the order is the same as a depth-first walk
+        pending = above(ireach, share)[::-1]
+        while pending:
+            iup, fraction = pending.pop()
             if block["free"][iup]:
                 yield "depth", iup, fraction
             elif block["simple"][iup]:
                 yield "head", iup, fraction
-                yield from self._upstream(block, iup, fraction)
+                pending.extend(above(iup, fraction)[::-1])
             # a reach that already gave up its whole flow sends nothing on
 
     def _outflow_derivatives(self, block, iup):

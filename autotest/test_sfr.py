@@ -21,6 +21,8 @@ Cases:
                        under either formulation.
   - storage_warned   : reach storage, which the adjoint omits, is reported once
                        where the STORAGE option is set.
+  - mover_warned     : reaches that exchange water through the mover are
+                       reported once.
   - simple_reach     : a reach with a specified stage, above and between free
                        reaches and below its streambed, passes on what reaches
                        it less a leakage that follows the head beneath it.
@@ -1250,11 +1252,31 @@ def test_storage_warned(tmp_path, storage):
         key = [k for k in hf if k.startswith("solution_")][-1]
         group = hf[key]["sfr-1"]
         assert int(group["reach_storage"][0]) == int(storage)
-        coupling._warn_storage("sfr-1", group)
-        coupling._warn_storage("sfr-1", group)
+        coupling._warn_options("sfr-1", group)
+        coupling._warn_options("sfr-1", group)
     assert len(log.messages) == int(storage)
     if storage:
         assert "STORAGE" in log.messages[0]
+
+
+def test_mover_warned():
+    """A package whose reaches use the mover is reported once, and named."""
+
+    class Recorder:
+        def __init__(self):
+            self.messages = []
+
+        def warning(self, message):
+            self.messages.append(message)
+
+    log = Recorder()
+    coupling = mf6adj.advanced_packages.sfr.SfrCoupling(logger=log)
+    coupling._warn_options("sfr-1", {"reach_mover": np.array([0])})
+    assert not log.messages
+    coupling._warn_options("sfr-1", {"reach_mover": np.array([1])})
+    coupling._warn_options("sfr-1", {"reach_mover": np.array([1])})
+    assert len(log.messages) == 1
+    assert "mover" in log.messages[0] and "sfr-1" in log.messages[0]
 
 
 def test_diversion_warned():

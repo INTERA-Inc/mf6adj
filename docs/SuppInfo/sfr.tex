@@ -106,7 +106,7 @@ A reach given \texttt{STATUS SIMPLE} has its stage specified, so it has no depth
 	\frac{\partial Q_{\mathrm{out}}}{\partial Q_{\mathrm{in}}} = 1,
 \end{equation}
 
-\noindent where $h$ is the head in the cell beneath the reach (L) and $\mathrm{HCOF}$ is the coefficient of that head in the leakage (L$^{2}$T$^{-1}$). The reach row of a free reach downstream contains $\sigma$ times the first term, for the head beneath the reach with a specified stage, and through the second term the routing of equations~\ref{eqn:sfr-updepth} and \ref{eqn:sfr-uphead} continues to the free reaches above it. A reach with a specified stage that leaks all it receives passes on nothing, and is treated as a flow-limited reach.
+\noindent where $h$ is the head in the cell beneath the reach (L) and $\mathrm{HCOF}$ is the coefficient of that head in the leakage (L$^{2}$T$^{-1}$). The reach row of a free reach downstream contains $\sigma$, the fraction of the outflow routed to it, times the first term, for the head beneath the reach with a specified stage, and through the second term the routing of equations~\ref{eqn:sfr-updepth} and \ref{eqn:sfr-uphead} continues to the free reaches above it. A reach with a specified stage that leaks all it receives passes on nothing, and is treated as a flow-limited reach.
 
 \section*{Newton-Raphson formulation}
 
@@ -199,3 +199,5 @@ The flows leave the rule open only where two rules divert the same amount and re
 A reach whose outflow is not positive diverts nothing under any rule, and passes nothing on, so no rule is inferred for it and none is needed.
 
 The \texttt{STORAGE} option routes flow as a kinematic wave, so in a transient step a reach stores water from one time step to the next. The reach equations of this chapter contain no storage, so the effect of a stress on later reach flows through that storage is omitted and the sensitivity is approximate. \adj{} warns where the option is set.
+
+Water a reach exchanges through the Water Mover (MVR) Package follows the state of the package on the other side, and that derivative is not formed, so the sensitivity of anything that water reaches is approximate. \adj{} warns where a package uses the mover.

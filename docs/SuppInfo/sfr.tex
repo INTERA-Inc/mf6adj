@@ -106,7 +106,7 @@ A reach given \texttt{STATUS SIMPLE} has its stage specified, so it has no depth
 	\frac{\partial Q_{\mathrm{out}}}{\partial Q_{\mathrm{in}}} = 1,
 \end{equation}
 
-\noindent where $h$ is the head in the cell beneath the reach (L). The reach row of a free reach downstream contains $\sigma$ times the first term, for the head beneath the reach with a specified stage, and through the second term the routing of equations~\ref{eqn:sfr-updepth} and \ref{eqn:sfr-uphead} continues to the free reaches above it. A reach with a specified stage that leaks all it receives passes on nothing, and is treated as a flow-limited reach.
+\noindent where $h$ is the head in the cell beneath the reach (L) and $\mathrm{HCOF}$ is the coefficient of that head in the leakage (L$^{2}$T$^{-1}$). The reach row of a free reach downstream contains $\sigma$ times the first term, for the head beneath the reach with a specified stage, and through the second term the routing of equations~\ref{eqn:sfr-updepth} and \ref{eqn:sfr-uphead} continues to the free reaches above it. A reach with a specified stage that leaks all it receives passes on nothing, and is treated as a flow-limited reach.
 
 \section*{Newton-Raphson formulation}
 
@@ -142,7 +142,7 @@ A chain of reaches crossing a single layer model was pumped from a cell away fro
 
 In a model where a lake raised the water table beneath three reaches, the sensitivity of a head to a well rate matched the finite difference to nine significant figures under the standard formulation. Under the Newton-Raphson formulation it had the wrong sign before the correction, $-9.343 \times 10^{-4}$ compared to $8.235 \times 10^{-4}$, and agreed to 1 part in 1,000,000 after it. Without the lake, and with higher heads at the edges so that two reaches kept their own depth, the error was 33 percent before the correction and 1 part in 1,000,000 after.
 
-A reach of the model without the lake was given a specified stage, first above the free reaches and then between two of them. Before the change \adj{} solved a depth for it, and the sensitivity to the well rate of the exchange of the three reaches below it was $7.933 \times 10^{-3}$ compared to $2.200 \times 10^{-1}$ in the first case and $6.472 \times 10^{-3}$ compared to $-8.408 \times 10^{-5}$ in the second, with the sensitivity of the head in error by 2.9 and 1.7 percent. After the change both sensitivities agreed to within 2 parts in 100,000 in every case, including a run under the Newton-Raphson formulation.
+A reach of the model without the lake was given a specified stage, first above the free reaches and then between two of them. Before the change \adj{} solved a depth for it, and the sensitivity to the well rate of the exchange of the three reaches below it was $7.933 \times 10^{-3}$ compared to $2.200 \times 10^{-1}$ in the first case and $6.472 \times 10^{-3}$ compared to $-8.408 \times 10^{-5}$ in the second, with the sensitivity of the head in error by 2.9 and 1.7 percent. After the change both sensitivities agreed to within 2 parts in 100,000 in every case, including a run under the Newton-Raphson formulation. In a stream whose only reaches carrying water had specified stages, above a reach that leaked all it received, no reach solves its own depth; until the reaches with a specified stage were coupled in that case too, the sensitivity of the head was in error by 20 percent and that of the exchange of the lower reach was zero compared to $1.178 \times 10^{-1}$, and after it both agreed to within 1 part in 1,000,000,000.
 
 A branching network, in which one reach receives water from two upstream reaches and the apportionment fractions therefore matter, reproduces its finite-difference sensitivities to the same tolerance.
 
@@ -198,4 +198,4 @@ The flows leave the rule open only where two rules divert the same amount and re
 
 A reach whose outflow is not positive diverts nothing under any rule, and passes nothing on, so no rule is inferred for it and none is needed.
 
-The \texttt{STORAGE} option routes flow as a kinematic wave, so in a transient step a reach stores water from one time step to the next. The reach equations of this chapter contain no storage, so the effect of a stress on later reach flows through that storage is omitted and the sensitivity is approximate. \adj{} warns once per package where the option is set.
+The \texttt{STORAGE} option routes flow as a kinematic wave, so in a transient step a reach stores water from one time step to the next. The reach equations of this chapter contain no storage, so the effect of a stress on later reach flows through that storage is omitted and the sensitivity is approximate. \adj{} warns where the option is set.

@@ -353,12 +353,14 @@ class SfrCoupling(PackageCoupling):
                     continue
                 self._warn_storage(pname, grp)
                 free = grp["reach_is_free"][:] == 1
-                if not free.any():
-                    continue
                 if "reach_is_simple" in grp:
                     simple = grp["reach_is_simple"][:] == 1
                 else:
                     simple = np.zeros(free.shape, dtype=bool)
+                # a reach with a specified stage couples the aquifer to the
+                # reaches below it even where no reach solves its own depth
+                if not (free.any() or simple.any()):
+                    continue
 
                 self._warn_once(pname, grp)
 

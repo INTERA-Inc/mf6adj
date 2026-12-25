@@ -24,6 +24,9 @@ Cases:
   - simple_reach     : a reach with a specified stage, above and between free
                        reaches and below its streambed, passes on what reaches
                        it less a leakage that follows the head beneath it.
+  - simple_chain     : a free reach directly below a reach with a specified
+                       stage, and a stream with no free reach whose specified
+                       stages feed a reach that leaks all it receives.
   - branching        : a stream that splits sends its flow on in the shares the
                        reaches below it are given.
   - xs_rating        : the cross-section rating reproduces the discharge the
@@ -118,8 +121,13 @@ def _build_model(
     cross_section=False,
     section=None,
     diversion=None,
+    bthick=1.0,
+    simple=None,
 ):
-    """Build a single-layer model with a chain of reaches across it."""
+    """Build a single-layer model with a chain of reaches across it.
+
+    ``simple`` gives the reaches whose stage is specified, and the stage.
+    """
     ws = pl.Path(ws)
     if ws.exists():
         shutil.rmtree(ws)
@@ -170,7 +178,7 @@ def _build_model(
                 5.0,
                 rgrd,
                 STRTOP - 0.01 * n,
-                1.0,
+                bthick,
                 rhk,
                 man,
                 nconn,
@@ -226,6 +234,8 @@ def _build_model(
             )
             crosssections.append([n, f"{name}.txt"])
     perioddata = [[0, "inflow", inflow]]
+    for n, stage in (simple or {}).items():
+        perioddata += [[n, "status", "simple"], [n, "stage", stage]]
     if diversion is not None:
         perioddata.append([DIVERT_FROM, "diversion", 0, diversion[1]])
     flopy.mf6.ModflowGwfsfr(
@@ -784,6 +794,79 @@ def _simple_reach_sensitivity(tmpdir, **kwargs):
     return adjoint, finite_difference, values["base"][2]
 
 
+def _simple_chain_sensitivity(tmpdir, reaches, **kwargs):
+    """Return head and reach-exchange sensitivities to the well rate, and
+    central differences, for the single-layer stream model."""
+    measures = (
+        "begin performance_measure head\n"
+        f"1 1 1 {REACH_ROW + 2} 4 head direct 1.0 -1.0e+30\n"
+        "end performance_measure\n"
+        "begin performance_measure ex\n"
+        + "".join(
+            f"1 1 1 {REACH_ROW + 1} {n + 1} sfr-1 direct 1.0 -1.0e+30\n"
+            for n in reaches
+        )
+        + "end performance_measure\n"
+    )
+    values = {}
+    for name, step in (("base", 0.0), ("plus", 1.0), ("minus", -1.0)):
+        ws = pl.Path(_build_model(tmpdir / name, WELL_RATE + step, **kwargs).sim_path)
+        (ws / "test.adj").write_text(measures)
+        _solve(ws)
+        path = sorted(glob.glob(str(ws / "sf_*.hd5")))[-1]
+        with h5py.File(path, "r") as hf:
+            key = [k for k in hf if k.startswith("solution_")][-1]
+            group = hf[key]["sfr-1"]
+            exchange = float(np.sum(group["simvals"][:][list(reaches)]))
+            free = group["reach_is_free"][:]
+        head = flopy.utils.HeadFile(ws / "sf.hds").get_data()[0, REACH_ROW + 1, 3]
+        values[name] = (head, exchange, free)
+        if name == "base":
+            adjoint = []
+            for pm in ("head", "ex"):
+                with h5py.File(ws / f"adjoint_solution_{pm}.hd5", "r") as hf:
+                    adjoint.append(float(hf["composite"]["wel6_q"][WELL_CELL]))
+    finite_difference = [
+        (values["plus"][i] - values["minus"][i]) / 2.0 for i in range(2)
+    ]
+    return adjoint, finite_difference, values["base"][2]
+
+
+@pytest.mark.parametrize(
+    "case",
+    ["free_below", "no_free"],
+)
+def test_simple_chain(tmp_path, case):
+    """A free reach directly below a reach with a specified stage, and a
+    stream whose only reaches carrying water have specified stages above a
+    reach that leaks all it receives."""
+    if case == "free_below":
+        kwargs = {"simple": {2: 7.0}}
+        reaches = [3, 4]
+    else:
+        kwargs = {
+            "simple": {0: 6.3, 1: 6.3, 2: 6.3},
+            "inflow": 1600.0,
+            "rhk": 50.0,
+            "rgrd": 1.0e-5,
+            "man": 0.3,
+            "bthick": 3.0,
+        }
+        reaches = [2]
+    adjoint, finite_difference, free = _simple_chain_sensitivity(
+        tmp_path, reaches, **kwargs
+    )
+    if case == "free_below":
+        assert free[3], "the reach below the specified stage has no depth"
+    else:
+        assert not free.any(), "a reach solves its own depth"
+    for name, a, fd in zip(("head", "exchange"), adjoint, finite_difference):
+        assert abs(fd) > 1e-6, f"{name}: the finite difference is too small"
+        assert np.isclose(a, fd, rtol=1e-6), (
+            f"{name}: adjoint {a:.6e}, finite difference {fd:.6e}"
+        )
+
+
 @pytest.mark.parametrize(
     "reach, stage, newton",
     [(1, 3.5, False), (1, 3.5, True), (2, 4.0, False), (1, 2.5, False)],
@@ -792,8 +875,8 @@ def test_simple_reach(tmp_path, reach, stage, newton):
     """A reach with a specified stage, upstream of and between free reaches.
 
     Its outflow follows the head beneath it, and it passes on the flow of the
-    reaches above it. A stage of 2.5 is below the streambed, so the reach
-    leaks all it receives.
+    reaches above it. A stage of 2.5 is below the streambed, and the reach
+    receives nothing because the reach above it leaks all it receives.
     """
     adjoint, finite_difference, free = _simple_reach_sensitivity(
         tmp_path, newton=newton, lake=False, edge_head=6.0, simple={reach: stage}

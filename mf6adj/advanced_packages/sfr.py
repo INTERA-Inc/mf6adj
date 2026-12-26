@@ -265,10 +265,11 @@ def forward_terms(gwf, gwf_name: str, tag: str) -> dict:
 class SfrCoupling(PackageCoupling):
     """The reach equations added to the adjoint.
 
-    One is used for each performance measure while the adjoint is solved
-    backward through the time steps. A reach is taken to store nothing (the
-    STORAGE option is warned about), so unlike a lake nothing is passed between
-    time steps; the routing is solved within each step.
+    One of these is made for each performance measure and used while the
+    adjoint is solved backward through the time steps. A reach is taken to
+    store nothing (the STORAGE option is warned about), so unlike a lake
+    nothing is passed between time steps; the routing is solved within each
+    step.
     """
 
     def __init__(self, logger=None):
@@ -298,7 +299,9 @@ class SfrCoupling(PackageCoupling):
                 "reach_undetermined_diversion",
                 "the flows at {reaches} leave the rule of a diversion open, "
                 "because two rules divert the same amount there and respond "
-                "differently. The flow the diversion takes is held fixed",
+                "differently. The flow the diversion takes is taken from the "
+                "forward run, so the whole of a change in the flow reaching it "
+                "is passed to the reaches below",
             ),
         )
         for flag, message in conditions:
@@ -333,7 +336,7 @@ class SfrCoupling(PackageCoupling):
             (
                 "reach_mover",
                 "reaches exchange water through the mover. The water moved is "
-                "taken from the forward run, so how it would follow the heads "
+                "taken from the forward run, and how it would follow the heads "
                 "is omitted",
             ),
         )

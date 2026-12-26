@@ -1,10 +1,10 @@
-A lake stage is a dependent variable of the simulation, but by default the Lake (LAK) Package does not add its equations to the groundwater flow matrix: the stage is solved in the outer iteration. An adjoint solution built from the flow matrix alone therefore treats the stage as fixed, and reports only the part of a sensitivity that travels through the aquifer. This chapter describes how the lake water balance is brought into the adjoint system.
+A lake stage is a dependent variable of the simulation, but by default the Lake (LAK) Package does not add its equations to the groundwater flow equations: the stage is solved in the outer iteration. An adjoint solution built from the flow equations alone therefore treats the stage as fixed, and reports only the part of a sensitivity that travels through the aquifer. This chapter describes how the lake water balance is added to the adjoint.
 
 \section*{Fixed-stage error}
 
 Consider pumping near a lake. The heads beneath the lake fall, which increases the leakage from the lake to the aquifer; the lake stage then falls too, which reduces the leakage that the lower heads would otherwise have drawn. A sensitivity computed with the stage held fixed captures the first effect and not the second, so it does not answer the question a capture analysis asks \citep[for example,][]{leake2010,barlow2012}.
 
-The stage cannot simply be added to the flow matrix, because \mf{} does not put it there. Instead the adjoint system is extended.
+The flow equations \mf{} forms do not contain the lake water balance, so the adjoint cannot take it from them, and the lake equations are added to the adjoint instead.
 
 \section*{Lake water balance}
 
@@ -23,13 +23,13 @@ Let $\mathbf{h}$ be the cell heads and $\mathbf{s}$ the stages of the lakes whos
 	\begin{bmatrix} \mathbf{b} \\ \mathbf{b}_{L} \end{bmatrix}.
 \end{equation}
 
-The leading block is the matrix $\left[ \mathbf{A} \right]^{k}$ of equation~\ref{eqn:forward}. The other three blocks add one row and one column per free lake, which is why this is called a bordered matrix: the original system sits inside a border one equation deep. The adjoint problem is the transpose of equation~\ref{eqn:lak-bordered}, and its solution has one extra entry per lake alongside the usual one per cell.
+The upper left term is the matrix of coefficients $\left[ \mathbf{A} \right]^{k}$ of the flow equations, equation~\ref{eqn:forward}. The other three terms come from one added equation and one added unknown, the stage, for each free lake, and give how the aquifer equations follow the stage, how the lake water balance follows the heads, and how it follows the stage. The adjoint equations are those of equation~\ref{eqn:lak-bordered} transposed, and their solution has one value per lake beside the usual one per cell.
 
-A lake with a specified stage contributes no unknown and is left out of the border, as is an inactive lake.
+A lake with a constant stage has no water balance to solve and adds no equation, and neither does an inactive lake.
 
 \subsection*{Exchange with the aquifer}
 
-Each lake-aquifer connection carries a conductance $C_{n,\ell}$ (L$^{2}$T$^{-1}$) between cell $n$ and lake $\ell$. The exchange depends on both the head in the cell and the stage of the lake, giving the off-diagonal blocks
+Each lake-aquifer connection has a conductance $C_{n,\ell}$ (L$^{2}$T$^{-1}$) between cell $n$ and lake $\ell$. The exchange depends on both the head in the cell and the stage of the lake, so the aquifer equation contains the stage and the lake water balance contains the head:
 
 \begin{equation}
 	\label{eqn:lak-offdiag}
@@ -37,9 +37,9 @@ Each lake-aquifer connection carries a conductance $C_{n,\ell}$ (L$^{2}$T$^{-1}$
 	\frac{\partial r_{L,\ell}}{\partial h_{n}} = \mathrm{HCOF}_{n},
 \end{equation}
 
-\noindent summed over the connections between cell $n$ and lake $\ell$, and the conductance also accumulates on the lake's own diagonal.
+\noindent summed over the connections between cell $n$ and lake $\ell$, and the conductance also adds to the coefficient of the lake's own stage in its water balance.
 
-The two halves of equation~\ref{eqn:lak-offdiag} are not written the same way, and the difference matters. A lake perched above the water table leaks at a rate set by its bed rather than by the head beneath it. \mf{} marks that state by leaving \texttt{HCOF} at zero for the connection while the exchange still follows the stage. Using the conductance on both sides gives a lake perched above a falling water table a head sensitivity it does not have; using \texttt{HCOF} on the head side and the conductance on the stage side reproduces the two cases with one expression. The converse holds for a stage below the bottom of a connection, which \mf{} holds at that bottom, so the exchange no longer follows the stage and the conductance drops out of the stage side.
+The two halves of equation~\ref{eqn:lak-offdiag} are not written the same way, and the difference matters. A lake perched above the water table leaks at a rate set by its bed rather than by the head beneath it. \mf{} marks that state by leaving \texttt{HCOF} at zero for the connection while the exchange still follows the stage. Using the conductance on both sides gives a lake perched above a falling water table a head sensitivity it does not have; using \texttt{HCOF} on the head side and the conductance on the stage side reproduces the two cases with one expression. The converse holds for a stage below the bottom of a connection, where \mf{} computes the exchange from that bottom instead, so the exchange no longer follows the stage and the conductance drops out of the stage side.
 
 \subsection*{Connection conductance}
 
@@ -51,13 +51,13 @@ The conductance of a connection is its saturated conductance $C^{s}_{n,\ell}$ (L
 	C^{s}_{n,\ell} \frac{\partial f}{\partial h_{n}} \left( \bar{s}_{\ell} - \bar{h}_{n} \right)
 \end{equation}
 
-\noindent to the stage side and the head side of equation~\ref{eqn:lak-offdiag}, where $\bar{s}_{\ell}$ and $\bar{h}_{n}$ are the stage and the head, each held at or above $b$. The stage term also adds to the lake's own diagonal, and the head term to the derivative of a measure of the exchange. The head term belongs on the aquifer diagonal too. Under the Newton-Raphson formulation \mf{} already puts it there, by forming the derivative of the exchange with respect to the head numerically; under the standard formulation the flow equations contain the conductance but not its derivative, and the term is added.
+\noindent to the stage side and the head side of equation~\ref{eqn:lak-offdiag}, where $\bar{s}_{\ell}$ and $\bar{h}_{n}$ are the stage and the head, each limited to no lower than $b$. The stage term also adds to the coefficient of the lake's own stage, and the head term to the derivative of a measure of the exchange. The head term belongs in the coefficient of the head in the aquifer equation too. Under the Newton-Raphson formulation the flow equations \mf{} forms already contain it, because \mf{} forms the derivative of the exchange with respect to the head numerically; under the standard formulation the flow equations contain the conductance but not its derivative, and the term is added.
 
 \subsection*{Storage}
 
-A transient step adds the change in lake storage to the diagonal, $\partial V / \partial s$ divided by the time step length, where $V$ is the lake volume (L$^{3}$) and $s$ is the lake stage (L). A steady-state step adds nothing.
+A transient step adds the change in lake storage to the coefficient of the lake's own stage, $\partial V / \partial s$ divided by the time step length, where $V$ is the lake volume (L$^{3}$) and $s$ is the lake stage (L). A steady-state step adds nothing.
 
-A lake whose surface area grows with stage evaporates more as it rises and catches more rain, and those act in opposite senses, so the diagonal also contains
+A lake whose surface area grows with stage evaporates more as it rises and catches more rain, and those act in opposite senses, so the coefficient of the lake's own stage also contains
 
 \begin{equation}
 	\label{eqn:lak-surface}
@@ -72,7 +72,7 @@ A lake whose surface area grows with stage evaporates more as it rises and catch
 	\frac{\partial S_{A}}{\partial s} = \sum_{j} A_{j} \frac{\partial f_{j}}{\partial s},
 \end{equation}
 
-\noindent where $A_{j}$ is the area of the cell beneath vertical connection $j$ (L$^{2}$) and the first sum is over the connections whose bottom $b_{j}$ is at or below the stage. A lake covering a cell whose top is above its stage stores nothing over that cell. With no surface depression depth, $f_{j}$ is one and its derivative zero, and $\partial V / \partial s$ is the area of the cells the lake covers. Where the lake geometry is given as a table of stage against volume and area, the derivatives $\partial V / \partial s$ and $\partial S_A / \partial s$ are the slopes of the interval of the table holding the current stage, matching the interpolation \mf{} performs.
+\noindent where $A_{j}$ is the area of the cell beneath vertical connection $j$ (L$^{2}$) and the first sum is over the connections whose bottom $b_{j}$ is at or below the stage. A lake covering a cell whose top is above its stage stores nothing over that cell. With no surface depression depth, $f_{j}$ is one and its derivative zero, and $\partial V / \partial s$ is the area of the cells the lake covers. Where the lake geometry is given as a table of stage against volume and area, the derivatives $\partial V / \partial s$ and $\partial S_A / \partial s$ are the slopes of the interval of the table between the stages just below and just above the current stage, matching the interpolation \mf{} performs.
 
 As with the aquifer, the lake storage term also couples one time step to the next, and the stage part of the adjoint solution is passed backward in the same way. An instantaneous measure, for which the time steps are independent, does not pass it backward (Chapter~\ref{ch:instantaneous}).
 
@@ -91,9 +91,9 @@ An outlet discharges over an invert according to its type: a specified rate, a M
 	\end{cases}
 \end{equation}
 
-Writing the derivative in terms of the reported discharge rather than recomputing the rating avoids reproducing the roughness, width, and slope of the outlet. Where an outlet discharges from one lake into another, the derivative also appears off the diagonal, coupling the two lake rows.
+Writing the derivative in terms of the reported discharge rather than recomputing the rating avoids reproducing the roughness, width, and slope of the outlet. Where an outlet discharges from one lake into another, the derivative also enters the water balance of the receiving lake, coupling the equations of the two lakes.
 
-Very close to the invert \mf{} smooths the rating to zero. That smoothing is not reproduced here, so an outlet with a depth below $10^{-6}$ in model length units is treated as carrying no flow.
+Very close to the invert \mf{} smooths the rating to zero. That smoothing is not reproduced here, so an outlet with a depth below $10^{-6}$ in model length units is treated as discharging nothing.
 
 \section*{Verification}
 
@@ -104,7 +104,7 @@ Very close to the invert \mf{} smooths the rating to zero. That smoothing is not
 	fraction of a withdrawal at a cell that is drawn from the lake rather than
 	from storage or from another boundary, for the second model layer, in which
 	it is largest. LAK marks the cells the lake connects to, GHB the
-	general-head boundaries that hold the heads at the left and right edges of
+	general-head boundaries at the left and right edges of
 	the model, and WEL the pumped cell. The lake is incised into the top layer,
 	which is inactive beneath it, and reaches the aquifer through one vertical
 	connection per cell into the layer shown, so the capture is the response the
@@ -113,6 +113,12 @@ Very close to the invert \mf{} smooths the rating to zero. That smoothing is not
 	\label{fig:lake-capture}
 \end{figure}
 
-A lake sitting in a two layer model was pumped from a cell away from it, and the resulting change in lake exchange compared with the difference between two forward runs. The adjoint reports a capture of $-3.4232 \times 10^{-2}$ against a two-run difference of $-3.4258 \times 10^{-2}$, a difference of 0.08 percent. The model is the one the lake tests use, so the figure shows the lake whose behavior those tests check. Capture fractions across that model are shown in figure~\ref{fig:lake-capture}. With the stage held fixed the adjoint reported a lake capture of $-4.1 \times 10^{-3}$ against a two-run difference of $-4.6 \times 10^{-3}$, an error of about a factor of two in the part of the response that passes through the stage. Solving the water balance with the flow equations reduced the discrepancy to $-5 \times 10^{-4}$.
+A lake sitting in a two layer model was pumped from a cell away from it, and the resulting change in lake exchange compared with the difference between two forward runs. The adjoint reports a capture of $-3.4232 \times 10^{-2}$ compared to a two-run difference of $-3.4258 \times 10^{-2}$, a difference of 0.08 percent. The model is the one the lake tests use, so the figure shows the lake whose behavior those tests check. Capture fractions across that model are shown in figure~\ref{fig:lake-capture}. With the stage held fixed the adjoint reported a lake capture of $-4.1 \times 10^{-3}$ compared to a two-run difference of $-4.6 \times 10^{-3}$, an error of about a factor of two in the part of the response that passes through the stage. Solving the water balance with the flow equations reduced the discrepancy to $-5 \times 10^{-4}$.
 
-The lake tests also check lakes whose conductance or storage follows the stage against central differences, and agree to within 0.01 percent: horizontal connections into convertible cells, with the lake both gaining and losing water; vertical connections with a surface depression depth, under both formulations, in steady state, and over two time steps; and a lake covering a cell whose top is above its stage. Two couplings remain outside the border, and both are reported when a run reaches them. Inflow routed to the lake by the Water Mover (MVR) Package follows the state of the package supplying it, and the conductance of an embedded connection follows the wetted area in the lake table; neither derivative is formed.
+The lake tests also compare lakes whose conductance or storage follows the stage with central differences, and agree to within 0.01 percent: horizontal connections into convertible cells, with the lake both gaining and losing water; vertical connections with a surface depression depth, under both formulations, in steady state, and over two time steps; and a lake covering a cell whose top is above its stage.
+
+\section*{Limitations}
+
+Two terms are taken from the forward run, and both are reported when a run reaches them: inflow routed to the lake by the Water Mover (MVR) Package, which follows the state of the package supplying it, and the conductance of an embedded connection, which follows the wetted area in the lake table. How each follows the state of the model is omitted, so the sensitivity is approximate.
+
+A lake with a free stage but no surface area to store water against, which is a lake with no vertical connection and no table, is also reported.

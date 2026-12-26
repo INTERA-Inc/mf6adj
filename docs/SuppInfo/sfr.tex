@@ -98,7 +98,7 @@ The derivative structure changes accordingly. The reach's own depth no longer se
 
 \section*{Reaches with a specified stage}
 
-A reach given \texttt{STATUS SIMPLE} has its stage specified, so it has no depth to solve and no reach equation. It exchanges water with the aquifer as a river boundary does, and \mf{} puts its \texttt{HCOF} on the diagonal of the flow equations. The flow it passes on is what reaches it less that exchange, so
+A reach given \texttt{STATUS SIMPLE} has its stage specified, so it has no depth to solve and no reach equation. It exchanges water with the aquifer as a river boundary does, and \mf{} adds its \texttt{HCOF} to the coefficient of the head beneath it in the flow equations. The flow it passes on is what reaches it less that exchange, so
 
 \begin{equation}
 	\label{eqn:sfr-simple}
@@ -110,7 +110,7 @@ A reach given \texttt{STATUS SIMPLE} has its stage specified, so it has no depth
 
 \section*{Newton-Raphson formulation}
 
-Under the standard formulation \mf{} puts the leakage coefficient $\partial Q_{\mathrm{leak}} / \partial h$ on the diagonal of the flow equations, and the reach equation contains the depth response. Under the Newton-Raphson formulation it puts there the change in leakage when the head is raised by $10^{-4}$ (L) and the reach depth is solved again with its inflow held, which already contains the depth response,
+Under the standard formulation \mf{} adds the leakage coefficient $\partial Q_{\mathrm{leak}} / \partial h$ to the coefficient of the head in the flow equations, and the reach equation contains the depth response. Under the Newton-Raphson formulation it adds instead the change in leakage when the head is raised by $10^{-4}$ (L) and the reach depth is solved again with its inflow unchanged, which already contains the depth response,
 
 \begin{equation}
 	\label{eqn:sfr-newton}
@@ -122,7 +122,7 @@ Under the standard formulation \mf{} puts the leakage coefficient $\partial Q_{\
 	\frac{\partial d}{\partial h} = -\frac{\tfrac{1}{2}\, \partial Q_{\mathrm{leak}} / \partial h}{\partial q_{\mathrm{man}} / \partial d + \tfrac{1}{2}\, \partial Q_{\mathrm{leak}} / \partial d},
 \end{equation}
 
-\noindent where $h$ is the head in the cell beneath the reach (L). Equation~\ref{eqn:sfr-ddepth} follows from equation~\ref{eqn:sfr-balance} with $Q_{\mathrm{in}}$ held. The reach equations would count the depth response twice, so the second term of equation~\ref{eqn:sfr-newton} is taken off the coefficient of the head beneath each free reach. What remains matches the standard coefficient to within the accuracy of the one-sided difference and of the depth solution.
+\noindent where $h$ is the head in the cell beneath the reach (L). Equation~\ref{eqn:sfr-ddepth} follows from equation~\ref{eqn:sfr-balance} with $Q_{\mathrm{in}}$ unchanged. The reach equations would count the depth response twice, so the second term of equation~\ref{eqn:sfr-newton} is taken off the coefficient of the head beneath each free reach. What remains matches the standard coefficient to within the accuracy of the one-sided difference and of the depth solution.
 
 \section*{Verification}
 
@@ -132,13 +132,13 @@ Under the standard formulation \mf{} puts the leakage coefficient $\partial Q_{\
 	\caption{Streamflow capture fraction for the model the streamflow tests
 	use, the fraction of a withdrawal at a cell that is drawn from the stream
 	rather than from storage or from another boundary. SFR marks the cells the
-	reaches occupy, GHB the general-head boundaries that hold the heads at the
+	reaches occupy, GHB the general-head boundaries at the
 	left and right edges of the model, and WEL the pumped cell. The reach depths
 	are solved with the flow equations as described in this chapter.}
 	\label{fig:sfr-capture}
 \end{figure}
 
-A chain of reaches crossing a single layer model was pumped from a cell away from the stream, and the resulting change in reach exchange compared with the difference between two forward runs. The adjoint reports a capture of $-2.32472 \times 10^{-1}$ against a two-run difference of $-2.32470 \times 10^{-1}$. Capture fractions across that model are shown in figure~\ref{fig:sfr-capture}. On a valley model routing a longer network, holding the reach depths fixed gave a discrepancy of about 26 percent, and solving the reach equations with the flow equations reduced it to 0.04 percent.
+A chain of reaches crossing a single layer model was pumped from a cell away from the stream, and the resulting change in reach exchange compared with the difference between two forward runs. The adjoint reports a capture of $-2.32472 \times 10^{-1}$ compared to a two-run difference of $-2.32470 \times 10^{-1}$. Capture fractions across that model are shown in figure~\ref{fig:sfr-capture}. On a valley model routing a longer network, holding the reach depths fixed gave a discrepancy of about 26 percent, and solving the reach equations with the flow equations reduced it to 0.04 percent.
 
 In a model where a lake raised the water table beneath three reaches, the sensitivity of a head to a well rate matched the finite difference to nine significant figures under the standard formulation. Under the Newton-Raphson formulation it had the wrong sign before the correction, $-9.343 \times 10^{-4}$ compared to $8.235 \times 10^{-4}$, and agreed to 1 part in 1,000,000 after it. Without the lake, and with higher heads at the edges so that two reaches kept their own depth, the error was 33 percent before the correction and 1 part in 1,000,000 after.
 

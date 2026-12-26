@@ -1,9 +1,9 @@
 """Lake (LAK) coupling for the adjoint solution.
 
-A lake stage is a dependent variable, so the adjoint system is bordered with
-the lake water balance rather than holding the stage fixed. The lake specifics
-live here so the adjoint solver stays free of package detail, and so the other
-advanced packages can follow the same shape.
+A lake stage is a dependent variable, so the adjoint gains the lake water
+balance; treating the stage as fixed would omit how it responds to a stress.
+The lake specifics live here so the adjoint solver stays free of package
+detail, and so the other advanced packages can follow the same shape.
 """
 
 import numpy as np
@@ -33,8 +33,9 @@ OUTLET_EXPONENT = {0: 0.0, 1: 5.0 / 3.0, 2: 1.5}
 def table_slope(stage, stages, values) -> float:
     """Return the slope of a lake table at a stage.
 
-    MODFLOW 6 interpolates between table rows, so the slope is that of the row
-    interval holding the stage; outside the table the nearest interval is used.
+    MODFLOW 6 interpolates between table rows, so the slope is that between the
+    table stages just below and just above the stage; outside the table the
+    nearest interval is used.
 
     Parameters
     ----------
@@ -109,7 +110,7 @@ def conductance_terms(gwf, gwf_name, value, stage, ictype, top, bot) -> tuple:
     Parameters
     ----------
     gwf : modflowapi.ModflowApi
-        MODFLOW 6 groundwater-flow instance.
+        The running MODFLOW 6 groundwater-flow model.
     gwf_name : str
         Name of the groundwater-flow model.
     value : callable
@@ -129,8 +130,8 @@ def conductance_terms(gwf, gwf_name, value, stage, ictype, top, bot) -> tuple:
         at or above the bottom of the connection, so the exchange follows it.
     """
     nconn = stage.shape[0]
-    # the package node list holds each connection's cell in every release,
-    # where the connection array was renamed
+    # the package node list contains the cell of each connection in every
+    # release, where the connection array was renamed
     node = value("NODELIST")[:nconn] - 1
     head = gwf.get_value(gwf.get_var_address("X", gwf_name))[node]
     satcond = value("SATCOND")[:nconn]
@@ -164,7 +165,8 @@ def conductance_terms(gwf, gwf_name, value, stage, ictype, top, bot) -> tuple:
     )
     dsat = np.where(varies, quadratic_saturation_derivative(top, bot, x), 0.0)
 
-    # the exchange holds the stage and the head at or above the bottom
+    # MODFLOW computes the exchange from the stage and the head, each limited
+    # to no lower than the bottom of the connection
     drop = np.maximum(stage, bot) - np.maximum(head, bot)
     dcond = satcond * dsat * drop
     return dcond * dxds, dcond * dxdh, (stage >= bot).astype(float)
@@ -176,7 +178,7 @@ def forward_terms(gwf, gwf_name: str, tag: str) -> dict:
     Parameters
     ----------
     gwf : modflowapi.ModflowApi
-        MODFLOW 6 groundwater-flow instance.
+        The running MODFLOW 6 groundwater-flow model.
     gwf_name : str
         Name of the groundwater-flow model.
     tag : str
@@ -187,7 +189,8 @@ def forward_terms(gwf, gwf_name: str, tag: str) -> dict:
     dict
         Stage, storage and evaporating surface against stage, outlets, and the
         lake each connection belongs to. ``lake_is_free`` marks a lake whose
-        stage is solved, as opposed to one held constant or inactive.
+        stage is solved, as opposed to one with a constant stage or an inactive
+        one.
     """
 
     pkg = PackageReader(gwf, gwf_name, tag, "RAINFALL")
@@ -204,7 +207,7 @@ def forward_terms(gwf, gwf_name: str, tag: str) -> dict:
         lake_of_conn[idx[ilak] : idx[ilak + 1]] = ilak
         surface_area[ilak] = sarea[idx[ilak] : idx[ilak + 1]].sum()
 
-    # ibound is negative for a lake held at a constant stage and zero for an
+    # ibound is negative for a lake with a constant stage and zero for an
     # inactive one; only a positive ibound has a water balance to solve
     is_free = (value("IBOUND") > 0).astype(int)
 
@@ -219,8 +222,9 @@ def forward_terms(gwf, gwf_name: str, tag: str) -> dict:
     top = value("TELEV")[:nconn]
     bot = value("BELEV")[:nconn]
     dvds, dsads = surface_slopes(stage, sarea[:nconn], top, bot, idx)
-    # the storage carried back to the previous step is the slope at that step's
-    # stage, which differs once a step crosses a table interval
+    # the storage term that links a step to the previous one uses the slope at
+    # the previous step's stage, which differs once a step crosses a table
+    # interval
     dvds_old, _ = surface_slopes(stage_old, sarea[:nconn], top, bot, idx)
     if int(value("NTABLES")[0]) > 0:
         itab = value("IALAKTAB") - 1
@@ -238,8 +242,8 @@ def forward_terms(gwf, gwf_name: str, tag: str) -> dict:
             )
             dsads[ilak] = table_slope(stage[ilak], tabstage[rows], tabsarea[rows])
 
-    # an embedded connection's conductance follows the wetted area in the
-    # lake table, and that derivative is not formed
+    # an embedded connection's conductance is taken from the forward run, and
+    # how it follows the wetted area in the lake table is omitted
     nembedded = np.zeros(nlakes, dtype=int)
     ictype = value("ICTYPE")[:nconn]
     for iconn in range(nconn):
@@ -278,8 +282,9 @@ def forward_terms(gwf, gwf_name: str, tag: str) -> dict:
         "lake_evaporation": optional("EVAPORATION", 0.0, nlakes, input_value),
         "lake_is_free": is_free,
         "lake_dterm_h": dterm_h,
-        # under the Newton-Raphson formulation MODFLOW puts the head part in
-        # the matrix itself; under the standard formulation it does not
+        # under the Newton-Raphson formulation the flow equations MODFLOW forms
+        # already contain the head part; under the standard formulation they do
+        # not
         "lake_dterm_h_matrix": np.zeros_like(dterm_h)
         if int(value("INEWTON")[0]) != 0
         else dterm_h,
@@ -312,11 +317,12 @@ def level_slope(group):
 
 
 class LakeCoupling(PackageCoupling):
-    """The lake rows of the bordered adjoint system.
+    """The lake equations added to the adjoint.
 
-    One instance follows a performance measure through its backward sweep and
-    holds the state that spans time steps: the column each free lake occupies
-    and the storage each carries back to the previous step.
+    One of these is made for each performance measure and used while the
+    adjoint is solved backward through the time steps. It keeps what links one
+    time step to the next: where the equation of each free lake sits, and the
+    storage term that links each lake to the previous step.
     """
 
     def __init__(self, logger=None):
@@ -355,17 +361,17 @@ class LakeCoupling(PackageCoupling):
         if "lake_nreceivers" in grp and grp["lake_nreceivers"][:].max() > 0:
             self._warn(
                 f"lake package '{pname}' receives water through the mover. "
-                "That inflow follows the state of the package providing it, "
-                "and the derivative is not formed, so the sensitivity is "
-                "approximate."
+                "That inflow is taken from the forward run, and how it follows "
+                "the state of the package providing it is omitted, so the "
+                "sensitivity is approximate."
             )
 
         if "lake_nembedded" in grp and grp["lake_nembedded"][:].max() > 0:
             self._warn(
                 f"lake package '{pname}' has embedded connections. Their "
-                "conductance follows the wetted area in the lake table, and "
-                "that derivative is not formed, so the sensitivity is "
-                "approximate."
+                "conductance is taken from the forward run, and how it follows "
+                "the wetted area in the lake table is omitted, so the "
+                "sensitivity is approximate."
             )
 
     def blocks(self, sol_dataset, gwf_package_dict) -> list:
@@ -381,8 +387,8 @@ class LakeCoupling(PackageCoupling):
         Returns
         -------
         list
-            One entry per lake package. A lake held at a constant stage is left
-            out, since its stage is not a dependent variable.
+            The lake terms of each lake package. A lake with a constant stage is
+            left out, since its stage is not solved.
         """
         found = []
         for ptype, pnames in gwf_package_dict.items():
@@ -487,13 +493,14 @@ class LakeCoupling(PackageCoupling):
         return exponent * discharge / depth
 
     def augment(self, amat, rhs, blocks, dt, dfds, nnodes, transient=True):
-        """Border the adjoint system with the lake water-balance equations.
+        """Add the lake water-balance equations to the adjoint equations.
 
         Returns
         -------
         tuple
-            The bordered matrix and the bordered right-hand side. The column
-            each free lake occupies is kept on the instance.
+            The coefficients and the right-hand side of the adjoint equations
+            with the lake equations added. Where the equation of each free lake
+            sits is kept, so its solution can be taken off afterward.
         """
         self.columns = {}
         ilake = 0
@@ -504,8 +511,9 @@ class LakeCoupling(PackageCoupling):
                     ilake += 1
         nlake = ilake
 
-        # dR/ds for the aquifer rows, dL/dh for the lake rows, and the lake's
-        # own storage and conductance on the diagonal
+        # how the aquifer equations follow each stage (dR/ds), how the lake
+        # equations follow each head (dL/dh), and the lake's own storage and
+        # conductance in the coefficient of its stage
         drds = sparse.lil_matrix((int(nnodes), int(nlake)))
         dldh = sparse.lil_matrix((int(nlake), int(nnodes)))
         diag = np.zeros(nlake)
@@ -519,10 +527,12 @@ class LakeCoupling(PackageCoupling):
                 icol = self.columns[key]
                 # A lake perched above the water table leaks at a rate set by
                 # its bed rather than by the head beneath it, and MODFLOW marks
-                # that by leaving hcof at zero, so the head side drops out. A
-                # stage below the bottom of the connection is held at that
-                # bottom, so the stage side drops out. The conductance follows
-                # the stage and the head as well, which adds to both sides.
+                # that by leaving hcof at zero, so the head side drops out.
+                # Where the stage is below the bottom of the connection, MODFLOW
+                # computes the exchange from that bottom, so the exchange no
+                # longer follows the stage and the stage side drops out. The
+                # conductance follows the stage and the head as well, which
+                # adds to both sides.
                 dterm_s = float(block["dterm_s"][iconn])
                 dqds = cond * float(block["wet"][iconn]) + dterm_s
                 drds[node, icol] += dqds
@@ -568,7 +578,8 @@ class LakeCoupling(PackageCoupling):
                 if destination in self.columns:
                     dlds[self.columns[destination], icol] -= dqds
 
-        # amat is already transposed, so the lake blocks are transposed too
+        # the adjoint equations are the flow equations transposed, so the lake
+        # equations are transposed too
         bordered = sparse.bmat(
             [
                 [amat, dldh.transpose()],
@@ -577,15 +588,15 @@ class LakeCoupling(PackageCoupling):
             format="csr",
         )
 
-        # same convention as the aquifer rows: the carry-back from the later
-        # time step minus the measure's own derivative
+        # as for the aquifer equations: the storage term from the later time
+        # step, less the measure's own derivative
         rhs_lake = np.zeros(nlake)
         for key, icol in self.columns.items():
             rhs_lake[icol] = self.carry.get(key, 0.0) - dfds.get(key, 0.0)
         return bordered, np.concatenate((rhs, rhs_lake))
 
     def split(self, lamb, blocks, dt, nnodes, carry_back=True):
-        """Take the lake stages off the solution and carry their storage back.
+        """Separate the lake part of the solution and form its storage term.
 
         Parameters
         ----------

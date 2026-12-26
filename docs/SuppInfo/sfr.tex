@@ -1,4 +1,4 @@
-A reach depth follows the flow through the reach, so like a lake stage it is a dependent variable that the Streamflow Routing (SFR) Package solves outside the groundwater flow matrix. The adjoint system is bordered in the same way as for a lake, described in Chapter~\ref{ch:lake}, with one equation per reach. What distinguishes the stream case is that those equations are not independent of one another: they contain the routing of water from reach to reach.
+A reach depth follows the flow through the reach, so like a lake stage it is a dependent variable that the Streamflow Routing (SFR) Package solves separately from the groundwater flow equations. The adjoint gains one equation per reach in the same way as for a lake, described in Chapter~\ref{ch:lake}. What distinguishes the stream case is that those equations are not independent of one another: they contain the routing of water from reach to reach.
 
 \section*{Reach water balance}
 
@@ -18,7 +18,7 @@ A reach depth follows the flow through the reach, so like a lake stage it is a d
 	q_{\mathrm{man}}(d) = \frac{K w \sqrt{S}}{n}\, d^{5/3},
 \end{equation}
 
-\noindent with $w$ the width (L), $S$ the slope (dimensionless), $n$ Manning's roughness, and $K$ a unit conversion. The derivative needed for the border follows directly,
+\noindent with $w$ the width (L), $S$ the slope (dimensionless), $n$ Manning's roughness, and $K$ a unit conversion. The derivative the reach equation needs follows directly,
 
 \begin{equation}
 	\label{eqn:sfr-dqdd}
@@ -65,13 +65,13 @@ A cross section carries a second consequence. The streambed conductance of a rea
 	\left( h_{s} - h \right) \right),
 \end{equation}
 
-\noindent where $C$ is the streambed conductance (L$^{2}$T$^{-1}$), $P$ is the wetted perimeter of the whole section (L), $h_{s}$ is the reach stage (L), and $h$ is the head beneath the reach (L), taken at the bottom of the streambed where the reach is perched. A reach without a cross section has a perimeter that does not follow the depth, the bracket in equation~\ref{eqn:sfr-dleak} is one, and the leakage derivative is the conductance alone. Only the bracket is formed from the section, so the conductance the package reports sets the magnitude and a reach on an inactive cell stays at zero.
+\noindent where $C$ is the streambed conductance (L$^{2}$T$^{-1}$), $P$ is the wetted perimeter of the whole section (L), $h_{s}$ is the reach stage (L), and $h$ is the head beneath the reach (L), taken at the bottom of the streambed where the reach is perched. A reach without a cross section has a perimeter that does not follow the depth, the term in parentheses in equation~\ref{eqn:sfr-dleak} is one, and the leakage derivative is the conductance alone. Only that term is formed from the section, so the conductance the package reports sets the magnitude and a reach on an inactive cell stays at zero.
 
 \section*{Routing}
 
 The flow entering a reach is the sum of the flows leaving the reaches upstream of it, apportioned by the diversion fractions specified for the network. The connectivity is that of the stream network itself, which identifies the reaches upstream of each reach.
 
-Because $Q_{\mathrm{out}}$ of an upstream reach depends on that reach's depth and on its leakage, differentiating equation~\ref{eqn:sfr-balance} produces entries away from the diagonal in two places. The first couples one reach row to another,
+Because $Q_{\mathrm{out}}$ of an upstream reach depends on that reach's depth and on its leakage, differentiating equation~\ref{eqn:sfr-balance} produces terms that couple one reach to another in two places. The first couples the equation of one reach to that of another,
 
 \begin{equation}
 	\label{eqn:sfr-updepth}
@@ -88,17 +88,29 @@ Because $Q_{\mathrm{out}}$ of an upstream reach depends on that reach's depth an
 	\tfrac{1}{2}\, \sigma \, \mathrm{HCOF}_{u}.
 \end{equation}
 
-The sign of equation~\ref{eqn:sfr-uphead} is easy to get wrong, and an error there is not obvious in the result: it produces sensitivities of a plausible magnitude that are wrong by a modest factor. Checking the assembled block against a finite-difference Jacobian is what identified it.
+The sign of equation~\ref{eqn:sfr-uphead} is easy to get wrong, and an error there is not obvious in the result: it produces sensitivities of a plausible magnitude that are wrong by a modest factor. Checking these terms against derivatives computed by finite differences is what identified it.
 
 \section*{Flow-limited reaches}
 
 A reach can be asked to lose more water than it carries. \mf{} limits the leakage to the available flow, and marks that state by leaving both the reach's \texttt{HCOF} and the change in its outflow at zero: the reach passes on nothing and its leakage no longer responds to the head beneath it.
 
-The derivative structure changes accordingly. The reach's own depth no longer sets its leakage, so the coupling moves to the reaches upstream that supply it, and a correction appears that connects one aquifer cell directly to another, bypassing the reach equation. That correction is folded into the aquifer block of the bordered matrix rather than the border itself.
+The derivative structure changes accordingly. The reach's own depth no longer sets its leakage, so the coupling moves to the reaches upstream that supply it, and a correction appears that connects one aquifer cell directly to another, bypassing the reach equation. That correction is added to the aquifer equations rather than to the reach equations.
+
+\section*{Reaches with a specified stage}
+
+A reach given \texttt{STATUS SIMPLE} has its stage specified, so it has no depth to solve and no reach equation. It exchanges water with the aquifer as a river boundary does, and \mf{} puts its \texttt{HCOF} on the diagonal of the flow equations. The flow it passes on is what reaches it less that exchange, so
+
+\begin{equation}
+	\label{eqn:sfr-simple}
+	\frac{\partial Q_{\mathrm{out}}}{\partial h} = -\mathrm{HCOF}, \qquad
+	\frac{\partial Q_{\mathrm{out}}}{\partial Q_{\mathrm{in}}} = 1,
+\end{equation}
+
+\noindent where $h$ is the head in the cell beneath the reach (L) and $\mathrm{HCOF}$ is the coefficient of that head in the leakage (L$^{2}$T$^{-1}$). The equation of a free reach downstream contains $\sigma$, the fraction of the outflow routed to it, times the first term, for the head beneath the reach with a specified stage, and through the second term the routing of equations~\ref{eqn:sfr-updepth} and \ref{eqn:sfr-uphead} continues to the free reaches above it. A reach with a specified stage that leaks all it receives passes on nothing, and is treated as a flow-limited reach.
 
 \section*{Newton-Raphson formulation}
 
-Under the standard formulation \mf{} puts the leakage coefficient $\partial Q_{\mathrm{leak}} / \partial h$ on the diagonal of the flow equations, and the reach row of the border contains the depth response. Under the Newton-Raphson formulation it puts there the change in leakage when the head is raised by $10^{-4}$ (L) and the reach depth is solved again with its inflow held, which already contains the depth response,
+Under the standard formulation \mf{} puts the leakage coefficient $\partial Q_{\mathrm{leak}} / \partial h$ on the diagonal of the flow equations, and the reach equation contains the depth response. Under the Newton-Raphson formulation it puts there the change in leakage when the head is raised by $10^{-4}$ (L) and the reach depth is solved again with its inflow held, which already contains the depth response,
 
 \begin{equation}
 	\label{eqn:sfr-newton}
@@ -110,7 +122,7 @@ Under the standard formulation \mf{} puts the leakage coefficient $\partial Q_{\
 	\frac{\partial d}{\partial h} = -\frac{\tfrac{1}{2}\, \partial Q_{\mathrm{leak}} / \partial h}{\partial q_{\mathrm{man}} / \partial d + \tfrac{1}{2}\, \partial Q_{\mathrm{leak}} / \partial d},
 \end{equation}
 
-\noindent where $h$ is the head in the cell beneath the reach (L). Equation~\ref{eqn:sfr-ddepth} follows from equation~\ref{eqn:sfr-balance} with $Q_{\mathrm{in}}$ held. The border would count the depth response twice, so the second term of equation~\ref{eqn:sfr-newton} is taken off the diagonal of each bordered reach. What remains matches the standard coefficient to within the accuracy of the one-sided difference and of the depth solution.
+\noindent where $h$ is the head in the cell beneath the reach (L). Equation~\ref{eqn:sfr-ddepth} follows from equation~\ref{eqn:sfr-balance} with $Q_{\mathrm{in}}$ held. The reach equations would count the depth response twice, so the second term of equation~\ref{eqn:sfr-newton} is taken off the coefficient of the head beneath each free reach. What remains matches the standard coefficient to within the accuracy of the one-sided difference and of the depth solution.
 
 \section*{Verification}
 
@@ -129,6 +141,8 @@ Under the standard formulation \mf{} puts the leakage coefficient $\partial Q_{\
 A chain of reaches crossing a single layer model was pumped from a cell away from the stream, and the resulting change in reach exchange compared with the difference between two forward runs. The adjoint reports a capture of $-2.32472 \times 10^{-1}$ against a two-run difference of $-2.32470 \times 10^{-1}$. Capture fractions across that model are shown in figure~\ref{fig:sfr-capture}. On a valley model routing a longer network, holding the reach depths fixed gave a discrepancy of about 26 percent, and solving the reach equations with the flow equations reduced it to 0.04 percent.
 
 In a model where a lake raised the water table beneath three reaches, the sensitivity of a head to a well rate matched the finite difference to nine significant figures under the standard formulation. Under the Newton-Raphson formulation it had the wrong sign before the correction, $-9.343 \times 10^{-4}$ compared to $8.235 \times 10^{-4}$, and agreed to 1 part in 1,000,000 after it. Without the lake, and with higher heads at the edges so that two reaches kept their own depth, the error was 33 percent before the correction and 1 part in 1,000,000 after.
+
+A reach of the model without the lake was given a specified stage, first above the free reaches and then between two of them, and in a third case the only reaches carrying water had specified stages above a reach that leaked all it received. The sensitivities to the well rate of a head and of the exchange of the reaches below agreed with central differences to within 2 parts in 100,000 in every case, including a run under the Newton-Raphson formulation. Solving a depth for a reach with a specified stage, as \adj{} did before, put the exchange sensitivity at $7.933 \times 10^{-3}$ compared to $2.200 \times 10^{-1}$ in the first case, and at $6.472 \times 10^{-3}$ compared to $-8.408 \times 10^{-5}$ in the second.
 
 A branching network, in which one reach receives water from two upstream reaches and the apportionment fractions therefore matter, reproduces its finite-difference sensitivities to the same tolerance.
 
@@ -176,10 +190,14 @@ The diversions of a reach are applied in turn, each taking from what the one bef
 	\frac{\partial q_{i}}{\partial q} = g_{i} \prod_{j < i} \left( 1 - g_{j} \right).
 \end{equation}
 
-Equations~\ref{eqn:sfr-passed} and \ref{eqn:sfr-diverted} scale the routing coefficient of equation~\ref{eqn:sfr-updepth} rather than adding structure of their own, so a diversion enters the bordered system only through the share one reach sends another. The share itself is taken from the total \mf{} keeps for each reach, which leaves out both a diversion and an inactive reach, rather than summed from the fractions given to the reaches below, which would count a diversion in the denominator.
+Equations~\ref{eqn:sfr-passed} and \ref{eqn:sfr-diverted} scale the routing coefficient of equation~\ref{eqn:sfr-updepth} rather than adding structure of their own, so a diversion enters the reach equations only through the share one reach sends another. The share itself is taken from the total \mf{} keeps for each reach, which leaves out both a diversion and an inactive reach, rather than summed from the fractions given to the reaches below, which would count a diversion in the denominator.
 
 \section*{Limitations}
 
 The flows leave the rule open only where two rules divert the same amount and respond differently, which takes a coincidence between the flow available and the rate the diversion is given. A flow of exactly twice the rate is one: \texttt{EXCESS} passes the rate on and takes the rest, which is then the rate itself, the same amount \texttt{UPTO} and \texttt{THRESHOLD} take, and the three do not agree on how that amount would change. Where that happens \adj{} reports the diversion and takes its flow as not responding to the flow reaching it, so the whole of a change in that flow is passed to the reaches below and the sensitivity is approximate.
 
 A reach whose outflow is not positive diverts nothing under any rule, and passes nothing on, so no rule is inferred for it and none is needed.
+
+The \texttt{STORAGE} option routes flow as a kinematic wave, so in a transient step a reach stores water from one time step to the next. The reach equations of this chapter contain no storage, so the effect of a stress on later reach flows through that storage is omitted and the sensitivity is approximate. \adj{} warns where the option is set.
+
+Water a reach exchanges through the Water Mover (MVR) Package is taken from the forward run, so how it would follow the heads is omitted and the sensitivity of anything that water reaches is approximate. \adj{} warns where a package uses the mover.

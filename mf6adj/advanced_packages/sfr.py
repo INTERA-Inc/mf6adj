@@ -1,9 +1,9 @@
 """Streamflow routing (SFR) coupling for the adjoint solution.
 
 A reach stage follows the flow through the reach, so it is a dependent variable
-just as a lake stage is, and holding it fixed returns a partial derivative. The
-adjoint system is bordered with one equation per reach, and those equations
-carry the routing between reaches.
+just as a lake stage is, and treating it as fixed omits how the stage responds
+to a stress. The adjoint gains one equation per reach whose depth is solved, and
+those equations contain the routing of water from reach to reach.
 
 MODFLOW 6 sets a reach depth so that the Manning discharge equals the mean of
 the flow entering and leaving the reach::
@@ -53,14 +53,15 @@ def leakage_ratio(perimeter, dperimeter, cond, gwflow):
 
         dleak / ddepth = cond * (1 + (dP / dd) / P * (stage - head))
 
-    Only the bracket is returned, so the conductance the package reports sets
-    the magnitude and a reach on an inactive cell stays at zero. The head
+    Only the term in parentheses is returned. It is multiplied later by the
+    conductance MODFLOW reports, so a reach on an inactive cell, whose
+    conductance is zero, has no leakage response. The head
     difference is taken from the leakage, which MODFLOW reports positive where a
     reach loses water, so a perched reach needs no separate treatment.
     """
-    # both divisions are guarded against a zero denominator rather than against
-    # a negative one: a section whose wetted perimeter has gone negative still
-    # has a conductance, and both quotients carry their sign correctly
+    # a division by zero is avoided, but a negative wetted perimeter is kept:
+    # MODFLOW still gives such a section a conductance, and the leakage
+    # response keeps its direction
     head_difference = np.divide(
         gwflow, cond, out=np.zeros_like(cond), where=cond != 0.0
     )
@@ -76,7 +77,7 @@ def forward_terms(gwf, gwf_name: str, tag: str) -> dict:
     Parameters
     ----------
     gwf : modflowapi.ModflowApi
-        MODFLOW 6 groundwater-flow instance.
+        The running MODFLOW 6 groundwater-flow model.
     gwf_name : str
         Name of the groundwater-flow model.
     tag : str
@@ -88,8 +89,10 @@ def forward_terms(gwf, gwf_name: str, tag: str) -> dict:
         Depth, discharge, the derivative of discharge with respect to depth,
         the derivative of the leakage with respect to depth as a multiple of
         the conductance, and the reach network. ``reach_is_free`` marks a reach
-        whose depth is solved, as opposed to one that is dry or holds a
-        specified stage.
+        whose depth is solved, as opposed to one that is dry or has a specified
+        stage, and ``reach_is_simple`` a reach with a specified stage that
+        passes on what reaches it. ``reach_storage`` and ``reach_mover`` record
+        whether the STORAGE option and the mover are used.
     """
 
     pkg = PackageReader(gwf, gwf_name, tag, "MANNING")
@@ -97,6 +100,13 @@ def forward_terms(gwf, gwf_name: str, tag: str) -> dict:
 
     depth = value("DEPTH")
     nreach = depth.shape[0]
+    # MODFLOW gives a reach with a specified stage (STATUS SIMPLE) a negative
+    # status
+    status = value("IBOUNDPAK")
+    # set when the STORAGE option routes flow as a kinematic wave
+    storage = np.atleast_1d(optional("ISTORAGE", 0, 1)).astype(int)
+    # set when reaches exchange water through the mover
+    mover = np.atleast_1d(optional("IMOVER", 0, 1)).astype(int)
     hcof = value("HCOF")
     dsflow = value("DSFLOW")
     width = value("WIDTH")
@@ -152,12 +162,21 @@ def forward_terms(gwf, gwf_name: str, tag: str) -> dict:
     # A reach that gives up every drop it carries leaks its own inflow rather
     # than a head-dependent amount, which MODFLOW marks by leaving hcof at zero
     # while the reach still holds water. That leakage follows the reaches above
-    # it rather than its own stage, and that coupling is not formed here.
-    flow_limited = ((hcof == 0.0) & (depth > MIN_DEPTH) & (dsflow <= 0.0)).astype(int)
+    # it rather than its own stage, and the reach equations follow them instead.
+    # A reach with a specified stage that leaks all it receives is reported at
+    # zero depth, so its depth is not used to recognize it.
+    flow_limited = (
+        (hcof == 0.0) & ((depth > MIN_DEPTH) | (status < 0)) & (dsflow <= 0.0)
+    ).astype(int)
 
-    # a reach that carries no water, or whose leakage is limited by the flow it
-    # carries, has no depth for the adjoint to solve for
-    is_free = ((depth > MIN_DEPTH) & (flow_limited == 0)).astype(int)
+    # a reach that carries no water, whose leakage is limited by the flow it
+    # carries, or whose stage is specified has no depth for the adjoint to
+    # solve for
+    is_free = ((depth > MIN_DEPTH) & (flow_limited == 0) & (status >= 0)).astype(int)
+
+    # a reach with a specified stage passes on what reaches it less a leakage
+    # that follows the head beneath it
+    is_simple = ((status < 0) & (flow_limited == 0)).astype(int)
 
     # the reach network: idir is positive for a connection to an upstream reach
     ia = value("IA") - 1
@@ -234,18 +253,22 @@ def forward_terms(gwf, gwf_name: str, tag: str) -> dict:
         "reach_ia": ia,
         "reach_idir": idir,
         "reach_is_free": is_free,
+        "reach_is_simple": is_simple,
         "reach_ja": ja,
         "reach_ndiv": ndiv,
+        "reach_storage": storage,
+        "reach_mover": mover,
         "reach_undetermined_diversion": undetermined,
     }
 
 
 class SfrCoupling(PackageCoupling):
-    """The reach rows of the bordered adjoint system.
+    """The reach equations added to the adjoint.
 
-    One instance follows a performance measure through its backward sweep. A
-    reach carries no storage, so unlike a lake nothing is carried between time
-    steps; the routing is solved within each step.
+    One is used for each performance measure while the adjoint is solved
+    backward through the time steps. A reach is taken to store nothing (the
+    STORAGE option is warned about), so unlike a lake nothing is passed between
+    time steps; the routing is solved within each step.
     """
 
     def __init__(self, logger=None):
@@ -264,18 +287,13 @@ class SfrCoupling(PackageCoupling):
         self.columns = {}
 
     def _warn_once(self, pname: str, grp) -> None:
-        """Warn where a reach's routing is differentiated only in part.
+        """Warn where the response of a reach's routing is approximate.
 
-        Each condition is reported the first time step it is met on, rather
-        than only where it is met on the first step of the sweep.
+        Each condition is reported on the first time step it occurs, rather than
+        only if it occurs on the last time step, where the backward solution
+        starts.
         """
         conditions = (
-            (
-                "reach_flow_limited",
-                "{reaches} give up all of the water they carry. Their leakage "
-                "follows the reaches above them rather than their own stage, "
-                "and that coupling is not formed",
-            ),
             (
                 "reach_undetermined_diversion",
                 "the flows at {reaches} leave the rule of a diversion open, "
@@ -300,13 +318,43 @@ class SfrCoupling(PackageCoupling):
                 + ", so the sensitivity is approximate."
             )
 
+    def _warn_options(self, pname: str, grp) -> None:
+        """Warn once where water stored in or moved between reaches is taken
+        from the forward run."""
+        options = (
+            (
+                "reach_storage",
+                "the STORAGE option routes flow as a kinematic wave, so in a "
+                "transient step the reaches store water from one time step to "
+                "the next. The adjoint treats the reaches as storing nothing, so "
+                "the effect of a stress on later reach flows through that "
+                "storage is omitted",
+            ),
+            (
+                "reach_mover",
+                "reaches exchange water through the mover. The water moved is "
+                "taken from the forward run, so how it would follow the heads "
+                "is omitted",
+            ),
+        )
+        for flag, message in options:
+            if (pname, flag) in self._warned or flag not in grp:
+                continue
+            if int(np.max(grp[flag][:])) != 1:
+                continue
+            self._warned.add((pname, flag))
+            self._warn(
+                f"streamflow-routing package '{pname}': {message}, so the "
+                "sensitivity is approximate."
+            )
+
     def blocks(self, sol_dataset, gwf_package_dict) -> list:
         """Return the reaches and the terms coupling them to the aquifer.
 
         Returns
         -------
         list
-            One entry per streamflow-routing package. A reach that is dry is
+            The reach terms of each streamflow-routing package. A dry reach is
             left out.
         """
         found = []
@@ -319,8 +367,15 @@ class SfrCoupling(PackageCoupling):
                 grp = sol_dataset[pname]
                 if "reach_is_free" not in grp:
                     continue
+                self._warn_options(pname, grp)
                 free = grp["reach_is_free"][:] == 1
-                if not free.any():
+                if "reach_is_simple" in grp:
+                    simple = grp["reach_is_simple"][:] == 1
+                else:
+                    simple = np.zeros(free.shape, dtype=bool)
+                # a reach with a specified stage couples the aquifer to the
+                # reaches below it even where no reach solves its own depth
+                if not (free.any() or simple.any()):
                     continue
 
                 self._warn_once(pname, grp)
@@ -340,6 +395,7 @@ class SfrCoupling(PackageCoupling):
                         "idir": grp["reach_idir"][:],
                         "ja": grp["reach_ja"][:],
                         "newton": bool(sol_dataset.attrs["is_newton"]),
+                        "simple": simple,
                     }
                 )
         return found
@@ -366,7 +422,10 @@ class SfrCoupling(PackageCoupling):
                 if block["flow_limited"][ireach]:
                     # this reach leaks the whole flow it receives, so the
                     # measure follows the reaches above it
-                    for iup, share in self._upstream(block, ireach):
+                    for kind, iup, share in self._upstream(block, ireach):
+                        # a reach with a specified stage has no depth
+                        if kind != "depth":
+                            continue
                         ddepth, _ = self._outflow_derivatives(block, iup)
                         key = (block["name"], iup)
                         result[key] = (
@@ -379,17 +438,36 @@ class SfrCoupling(PackageCoupling):
                 )
         return result
 
-    def _upstream(self, block, ireach):
-        """Yield the free reaches feeding a reach, with the share each sends."""
+    def _upstream(self, block, ireach, share=1.0):
+        """Return the reaches above a reach whose state sets the flow entering it.
+
+        The flow entering a reach follows the depth of each free reach above it,
+        given as ("depth", reach, share), and the head beneath each reach with a
+        specified stage above it, given as ("head", reach, share), where share is
+        the part of that reach's outflow this reach receives. A reach with a
+        specified stage passes on what reaches it, so the reaches above it are
+        included too.
+        """
         ia, ja, idir = block["ia"], block["ja"], block["idir"]
-        for icon in range(ia[ireach], ia[ireach + 1]):
-            if idir[icon] <= 0:
-                continue
-            iup = int(ja[icon])
-            if not block["free"][iup]:
-                # a reach that already gave up its whole flow sends nothing on
-                continue
-            yield iup, float(block["fraction"][icon])
+
+        def above(n, scale):
+            return [
+                (int(ja[icon]), scale * float(block["fraction"][icon]))
+                for icon in range(ia[n], ia[n + 1])
+                if idir[icon] > 0
+            ]
+
+        # the stream is followed upstream one reach at a time, so a long run of
+        # reaches with a specified stage is followed to its end
+        pending = above(ireach, share)[::-1]
+        while pending:
+            iup, fraction = pending.pop()
+            if block["free"][iup]:
+                yield "depth", iup, fraction
+            elif block["simple"][iup]:
+                yield "head", iup, fraction
+                pending.extend(above(iup, fraction)[::-1])
+            # a reach that already gave up its whole flow sends nothing on
 
     def _outflow_derivatives(self, block, iup):
         """Return how an upstream reach's outflow follows its depth and head.
@@ -423,19 +501,23 @@ class SfrCoupling(PackageCoupling):
                 node = int(block["node"][ireach])
                 if node not in weights:
                     continue
-                for iup, share in self._upstream(block, ireach):
-                    _, dhead = self._outflow_derivatives(block, iup)
+                for kind, iup, share in self._upstream(block, ireach):
+                    if kind == "depth":
+                        _, dhead = self._outflow_derivatives(block, iup)
+                    else:
+                        dhead = -float(block["hcof"][iup])
                     extra[int(block["node"][iup])] += weights[node] * share * dhead
         return extra
 
     def augment(self, amat, rhs, blocks, dfds, nnodes):
-        """Border the adjoint system with the reach routing equations.
+        """Add the reach routing equations to the adjoint equations.
 
         Returns
         -------
         tuple
-            The bordered matrix and the bordered right-hand side. The column
-            each free reach occupies is kept on the instance.
+            The coefficients and the right-hand side of the adjoint equations
+            with the reach equations added. Where the equation of each free
+            reach sits is kept, so its solution can be taken off afterward.
         """
         self.columns = {}
         ireach = 0
@@ -450,19 +532,24 @@ class SfrCoupling(PackageCoupling):
         drdh = sparse.lil_matrix((int(nreach), int(nnodes)))
         drdr = sparse.lil_matrix((int(nreach), int(nreach)))
         # a reach that leaks the whole flow it receives ties one aquifer cell to
-        # another, so it corrects the flow matrix rather than the border
+        # another, so it changes the aquifer equations rather than adding a
+        # reach equation
         dgwf = sparse.lil_matrix((int(nnodes), int(nnodes)))
 
         for block in blocks:
-            ia, ja, idir = block["ia"], block["ja"], block["idir"]
-
             # a reach that gives up all of the water it carries leaks its own
             # inflow, so the aquifer beneath it follows the reaches above
             for n in range(block["free"].shape[0]):
                 if not block["flow_limited"][n]:
                     continue
                 node = int(block["node"][n])
-                for iup, share in self._upstream(block, n):
+                for kind, iup, share in self._upstream(block, n):
+                    if kind == "head":
+                        # the outflow of a reach with a specified stage rises
+                        # with the head beneath it as its leakage falls
+                        dhead = -float(block["hcof"][iup])
+                        dgwf[node, int(block["node"][iup])] += share * dhead
+                        continue
                     ddepth, dhead = self._outflow_derivatives(block, iup)
                     upstream = (block["name"], iup)
                     if upstream in self.columns:
@@ -481,7 +568,7 @@ class SfrCoupling(PackageCoupling):
                 drds[node, icol] += dleak
 
                 # under Newton MODFLOW's diagonal already includes the depth
-                # response (sfr_fn), which the reach row also contains, so it is
+                # response (sfr_fn), which the reach equation also contains, so it is
                 # taken off
                 if block["newton"]:
                     ddepth_dh = (
@@ -497,24 +584,21 @@ class SfrCoupling(PackageCoupling):
                 drdh[icol, node] += 0.5 * float(block["hcof"][n])
 
                 # what this reach receives from the reaches above it
-                for icon in range(ia[n], ia[n + 1]):
-                    if idir[icon] <= 0:
+                for kind, iup, share in self._upstream(block, n):
+                    upnode = int(block["node"][iup])
+                    if kind == "head":
+                        drdh[icol, upnode] += share * float(block["hcof"][iup])
                         continue
-                    upstream = (block["name"], int(ja[icon]))
-                    if upstream not in self.columns:
-                        continue
-                    share = float(block["fraction"][icon])
-                    jcol = self.columns[upstream]
-                    iup = int(ja[icon])
+                    jcol = self.columns[(block["name"], iup)]
                     drdr[icol, jcol] -= share * float(block["ddischarge"][iup])
                     drdr[icol, jcol] += 0.5 * share * float(block["dleak"][iup])
                     # the flow leaving the upstream reach carries half of its
-                    # leakage, so the head there enters with the same sign as
-                    # this reach's own
-                    upnode = int(block["node"][iup])
+                    # leakage, so the head beneath it acts on this reach in the
+                    # same direction as the head beneath this reach
                     drdh[icol, upnode] += 0.5 * share * float(block["hcof"][iup])
 
-        # amat is already transposed, so the reach blocks are transposed too
+        # the adjoint equations are the flow equations transposed, so the reach
+        # equations are transposed too
         bordered = sparse.bmat(
             [
                 [amat + dgwf.transpose().tocsr(), drdh.transpose()],
@@ -531,6 +615,7 @@ class SfrCoupling(PackageCoupling):
     def split(self, lamb, nnodes):
         """Take the reach depths off the solution.
 
-        A reach carries no storage, so nothing is carried to the previous step.
+        A reach is taken to store nothing, so nothing is passed to the previous
+        step.
         """
         return lamb[:nnodes]

@@ -299,7 +299,9 @@ class SfrCoupling(PackageCoupling):
                 "reach_undetermined_diversion",
                 "the flows at {reaches} leave the rule of a diversion open, "
                 "because two rules divert the same amount there and respond "
-                "differently. The flow the diversion takes is held fixed",
+                "differently. The flow the diversion takes is taken from the "
+                "forward run, so the whole of a change in the flow reaching it "
+                "is passed to the reaches below",
             ),
         )
         for flag, message in conditions:

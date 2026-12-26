@@ -1534,9 +1534,10 @@ class PerfMeas:
                 self.logger.logger.warning(
                     f"drain package '{name}' scales its drains by a drainage "
                     "depth, and the flow model did not use the Newton-Raphson "
-                    "formulation. The scaled conductances are taken from the "
-                    "forward run, and how the scaling follows the head is "
-                    "omitted, so the sensitivity is approximate."
+                    "formulation. The flow equations contain the scaled "
+                    "conductances from the forward run but not how the scaling "
+                    "follows the head, so how the heads respond to it is "
+                    "omitted and the sensitivity is approximate."
                 )
             welq_sens = lamb * wel_factor
             data["wel6_q"] = welq_sens

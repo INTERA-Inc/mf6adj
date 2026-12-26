@@ -50,8 +50,10 @@ A second head-dependent term compounds this. A well given \texttt{AUTO\_FLOW\_RE
 
 \section*{Warnings}
 
-\adj{} reports a flow model that has convertible cells and was not run under the Newton-Raphson formulation, and reports a reduced well separately, rather than returning either as though it were exact. Neither is reported for a model run under Newton-Raphson, where the coefficients of the flow equations contain both derivatives.
+\adj{} reports a flow model that has convertible cells and was not run under the Newton-Raphson formulation, and reports a reduced well and a drain scaled by a drainage depth separately, rather than returning any of them as though it were exact. None is reported for a model run under Newton-Raphson, where the coefficients of the flow equations contain these derivatives.
 
 \section*{Limitations}
 
-The neglected term is not recovered. It cannot be taken from the Newton-Raphson assembly, because the two formulations do not solve the same discrete equations: the Newton-Raphson formulation weights the conductance upstream, and the converged heads of the two runs differ. Recovering it means differentiating the conductance the standard formulation actually used, which is one of three cell-averaging schemes, over horizontal, vertical, and vertically staggered connections. Running the flow model under the Newton-Raphson formulation is the shorter path to an exact sensitivity, and is what \adj{} recommends where it reports the condition.
+Under the standard formulation the reduced well rates, and the drain conductances scaled by a drainage depth, are taken from the forward run, and how the reduction and the scaling follow the head is omitted from the flow equations. A measure of the exchange with such a drain still contains how the scaling follows the head in its cell.
+
+The neglected conductance term is not recovered. It cannot be taken from the Newton-Raphson assembly, because the two formulations do not solve the same discrete equations: the Newton-Raphson formulation weights the conductance upstream, and the converged heads of the two runs differ. Recovering it means differentiating the conductance the standard formulation actually used, which is one of three cell-averaging schemes, over horizontal, vertical, and vertically staggered connections. Running the flow model under the Newton-Raphson formulation is the shorter path to an exact sensitivity, and is what \adj{} recommends where it reports the condition.

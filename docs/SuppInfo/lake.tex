@@ -23,9 +23,9 @@ Let $\mathbf{h}$ be the cell heads and $\mathbf{s}$ the stages of the lakes whos
 	\begin{bmatrix} \mathbf{b} \\ \mathbf{b}_{L} \end{bmatrix}.
 \end{equation}
 
-The upper left term is the matrix of coefficients $\left[ \mathbf{A} \right]^{k}$ of the flow equations, equation~\ref{eqn:forward}. The other three add one equation and one unknown for each free lake: how the aquifer equations follow the stage, how the lake water balance follows the heads, and how it follows the stage. The adjoint equations are those of equation~\ref{eqn:lak-bordered} transposed, and their solution has one value per lake beside the usual one per cell.
+The upper left term is the matrix of coefficients $\left[ \mathbf{A} \right]^{k}$ of the flow equations, equation~\ref{eqn:forward}. The other three terms come from one added equation and one added unknown, the stage, for each free lake, and give how the aquifer equations follow the stage, how the lake water balance follows the heads, and how it follows the stage. The adjoint equations are those of equation~\ref{eqn:lak-bordered} transposed, and their solution has one value per lake beside the usual one per cell.
 
-A lake with a specified stage has no water balance to solve and adds no equation, and neither does an inactive lake.
+A lake with a constant stage has no water balance to solve and adds no equation, and neither does an inactive lake.
 
 \subsection*{Exchange with the aquifer}
 
@@ -39,7 +39,7 @@ Each lake-aquifer connection has a conductance $C_{n,\ell}$ (L$^{2}$T$^{-1}$) be
 
 \noindent summed over the connections between cell $n$ and lake $\ell$, and the conductance also adds to the coefficient of the lake's own stage in its water balance.
 
-The two halves of equation~\ref{eqn:lak-offdiag} are not written the same way, and the difference matters. A lake perched above the water table leaks at a rate set by its bed rather than by the head beneath it. \mf{} marks that state by leaving \texttt{HCOF} at zero for the connection while the exchange still follows the stage. Using the conductance on both sides gives a lake perched above a falling water table a head sensitivity it does not have; using \texttt{HCOF} on the head side and the conductance on the stage side reproduces the two cases with one expression. The converse holds for a stage below the bottom of a connection, which \mf{} holds at that bottom, so the exchange no longer follows the stage and the conductance drops out of the stage side.
+The two halves of equation~\ref{eqn:lak-offdiag} are not written the same way, and the difference matters. A lake perched above the water table leaks at a rate set by its bed rather than by the head beneath it. \mf{} marks that state by leaving \texttt{HCOF} at zero for the connection while the exchange still follows the stage. Using the conductance on both sides gives a lake perched above a falling water table a head sensitivity it does not have; using \texttt{HCOF} on the head side and the conductance on the stage side reproduces the two cases with one expression. The converse holds for a stage below the bottom of a connection, where \mf{} computes the exchange from that bottom instead, so the exchange no longer follows the stage and the conductance drops out of the stage side.
 
 \subsection*{Connection conductance}
 
@@ -51,7 +51,7 @@ The conductance of a connection is its saturated conductance $C^{s}_{n,\ell}$ (L
 	C^{s}_{n,\ell} \frac{\partial f}{\partial h_{n}} \left( \bar{s}_{\ell} - \bar{h}_{n} \right)
 \end{equation}
 
-\noindent to the stage side and the head side of equation~\ref{eqn:lak-offdiag}, where $\bar{s}_{\ell}$ and $\bar{h}_{n}$ are the stage and the head, each held at or above $b$. The stage term also adds to the coefficient of the lake's own stage, and the head term to the derivative of a measure of the exchange. The head term belongs in the coefficient of the head in the aquifer equation too. Under the Newton-Raphson formulation the flow equations \mf{} forms already contain it, because \mf{} forms the derivative of the exchange with respect to the head numerically; under the standard formulation the flow equations contain the conductance but not its derivative, and the term is added.
+\noindent to the stage side and the head side of equation~\ref{eqn:lak-offdiag}, where $\bar{s}_{\ell}$ and $\bar{h}_{n}$ are the stage and the head, each limited to no lower than $b$. The stage term also adds to the coefficient of the lake's own stage, and the head term to the derivative of a measure of the exchange. The head term belongs in the coefficient of the head in the aquifer equation too. Under the Newton-Raphson formulation the flow equations \mf{} forms already contain it, because \mf{} forms the derivative of the exchange with respect to the head numerically; under the standard formulation the flow equations contain the conductance but not its derivative, and the term is added.
 
 \subsection*{Storage}
 

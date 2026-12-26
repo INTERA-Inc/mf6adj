@@ -98,7 +98,7 @@ The derivative structure changes accordingly. The reach's own depth no longer se
 
 \section*{Reaches with a specified stage}
 
-A reach given \texttt{STATUS SIMPLE} has its stage specified, so it has no depth to solve and no reach equation. It exchanges water with the aquifer as a river boundary does, and \mf{} puts its \texttt{HCOF} on the diagonal of the flow equations. The flow it passes on is what reaches it less that exchange, so
+A reach given \texttt{STATUS SIMPLE} has its stage specified, so it has no depth to solve and no reach equation. It exchanges water with the aquifer as a river boundary does, and \mf{} puts its \texttt{HCOF} in the coefficient of the head beneath it in the flow equations. The flow it passes on is what reaches it less that exchange, so
 
 \begin{equation}
 	\label{eqn:sfr-simple}
@@ -110,7 +110,7 @@ A reach given \texttt{STATUS SIMPLE} has its stage specified, so it has no depth
 
 \section*{Newton-Raphson formulation}
 
-Under the standard formulation \mf{} puts the leakage coefficient $\partial Q_{\mathrm{leak}} / \partial h$ on the diagonal of the flow equations, and the reach equation contains the depth response. Under the Newton-Raphson formulation it puts there the change in leakage when the head is raised by $10^{-4}$ (L) and the reach depth is solved again with its inflow held, which already contains the depth response,
+Under the standard formulation \mf{} puts the leakage coefficient $\partial Q_{\mathrm{leak}} / \partial h$ in the coefficient of the head in the flow equations, and the reach equation contains the depth response. Under the Newton-Raphson formulation it puts there the change in leakage when the head is raised by $10^{-4}$ (L) and the reach depth is solved again with its inflow unchanged, which already contains the depth response,
 
 \begin{equation}
 	\label{eqn:sfr-newton}

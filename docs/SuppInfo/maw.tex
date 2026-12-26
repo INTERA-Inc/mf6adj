@@ -19,7 +19,7 @@ Let $\mathbf{h}$ be the cell heads and $\mathbf{H}$ the heads of the multi-aquif
 
 \noindent where $\mathbf{r}$ is the aquifer residual of equation~\ref{eqn:residual}, and $\mathbf{r}_{W}$ is the water balance of the wells. Equation~\ref{eqn:maw-system} has the same form as equation~\ref{eqn:lak-bordered}, but every term of it comes from the flow equations \mf{} forms rather than being added by the adjoint, and all four are transposed with them.
 
-The coefficients that link a well to the cells it connects to are found through the connections of the flow equations \mf{} solved, not through the connections between cells of the grid, which do not include the wells.
+The coefficients that link a well to the cells it connects to are found through the connections of the flow equations \mf{} solved, not through the connections between cells of the grid, which do not include the wells: a well adds a coefficient to the equation of every cell it connects to.
 
 A well with a constant head, and one that is inactive, keep their equation. \mf{} replaces the water balance of such a well with the head it is given, so the equation contains no aquifer head, and the adjoint state of that well cannot travel back into the aquifer. No separate accounting is needed for either case.
 

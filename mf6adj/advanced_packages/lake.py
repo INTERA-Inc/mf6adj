@@ -2,9 +2,8 @@
 
 A lake stage is a dependent variable, so the adjoint gains the lake water
 balance; treating the stage as fixed would omit how it responds to a stress.
-The lake specifics
-live here so the adjoint solver stays free of package detail, and so the other
-advanced packages can follow the same shape.
+The lake specifics live here so the adjoint solver stays free of package
+detail, and so the other advanced packages can follow the same shape.
 """
 
 import numpy as np
@@ -131,8 +130,8 @@ def conductance_terms(gwf, gwf_name, value, stage, ictype, top, bot) -> tuple:
         at or above the bottom of the connection, so the exchange follows it.
     """
     nconn = stage.shape[0]
-    # the package node list contains the cell of each connection in every release,
-    # where the connection array was renamed
+    # the package node list contains the cell of each connection in every
+    # release, where the connection array was renamed
     node = value("NODELIST")[:nconn] - 1
     head = gwf.get_value(gwf.get_var_address("X", gwf_name))[node]
     satcond = value("SATCOND")[:nconn]
@@ -223,7 +222,7 @@ def forward_terms(gwf, gwf_name: str, tag: str) -> dict:
     top = value("TELEV")[:nconn]
     bot = value("BELEV")[:nconn]
     dvds, dsads = surface_slopes(stage, sarea[:nconn], top, bot, idx)
-    # the storage carried back to the previous step is the slope at that step's
+    # the storage passed back to the previous step is the slope at that step's
     # stage, which differs once a step crosses a table interval
     dvds_old, _ = surface_slopes(stage_old, sarea[:nconn], top, bot, idx)
     if int(value("NTABLES")[0]) > 0:
@@ -243,7 +242,7 @@ def forward_terms(gwf, gwf_name: str, tag: str) -> dict:
             dsads[ilak] = table_slope(stage[ilak], tabstage[rows], tabsarea[rows])
 
     # an embedded connection's conductance follows the wetted area in the
-    # lake table, and that derivative is not formed
+    # lake table, and the adjoint omits how it does
     nembedded = np.zeros(nlakes, dtype=int)
     ictype = value("ICTYPE")[:nconn]
     for iconn in range(nconn):
@@ -319,10 +318,10 @@ def level_slope(group):
 class LakeCoupling(PackageCoupling):
     """The lake equations added to the adjoint.
 
-    One is used for each performance measure while the adjoint is solved
-    backward through the time steps. It keeps what links one time step to the
-    next: where the equation of each free lake sits, and the storage of each
-    lake passed back to the previous step.
+    One of these is made for each performance measure and used while the
+    adjoint is solved backward through the time steps. It keeps what links one
+    time step to the next: where the equation of each free lake sits, and the
+    storage of each lake passed back to the previous step.
     """
 
     def __init__(self, logger=None):
@@ -370,7 +369,7 @@ class LakeCoupling(PackageCoupling):
             self._warn(
                 f"lake package '{pname}' has embedded connections. Their "
                 "conductance follows the wetted area in the lake table, and "
-                "that derivative is not formed, so the sensitivity is "
+                "the adjoint omits how it does, so the sensitivity is "
                 "approximate."
             )
 
@@ -531,8 +530,8 @@ class LakeCoupling(PackageCoupling):
                 # Where the stage is below the bottom of the connection, MODFLOW
                 # computes the exchange from that bottom, so the exchange no
                 # longer follows the stage and the stage side drops out. The
-                # conductance follows
-                # the stage and the head as well, which adds to both sides.
+                # conductance follows the stage and the head as well, which
+                # adds to both sides.
                 dterm_s = float(block["dterm_s"][iconn])
                 dqds = cond * float(block["wet"][iconn]) + dterm_s
                 drds[node, icol] += dqds

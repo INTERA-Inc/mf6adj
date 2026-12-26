@@ -265,10 +265,11 @@ def forward_terms(gwf, gwf_name: str, tag: str) -> dict:
 class SfrCoupling(PackageCoupling):
     """The reach equations added to the adjoint.
 
-    One is used for each performance measure while the adjoint is solved
-    backward through the time steps. A reach is taken to store nothing (the
-    STORAGE option is warned about), so unlike a lake nothing is passed between
-    time steps; the routing is solved within each step.
+    One of these is made for each performance measure and used while the
+    adjoint is solved backward through the time steps. A reach is taken to
+    store nothing (the STORAGE option is warned about), so unlike a lake
+    nothing is passed between time steps; the routing is solved within each
+    step.
     """
 
     def __init__(self, logger=None):

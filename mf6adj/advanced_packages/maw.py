@@ -39,9 +39,8 @@ def forward_terms(gwf, gwf_name: str, tag: str) -> dict:
         well each connection belongs to, the conductance of each connection, and
         the terms of the well's own storage. ``well_is_free`` marks a well whose
         head is solved, as opposed to one with a constant head or an inactive
-        one. ``well_rate_limited`` marks a package
-        whose rate follows the well head through a shutoff, a pumping-rate
-        reduction, or a flowing well.
+        one. ``well_rate_limited`` marks a package whose rate follows the well
+        head through a shutoff, a pumping-rate reduction, or a flowing well.
     """
 
     pkg = PackageReader(gwf, gwf_name, tag)
@@ -146,10 +145,10 @@ def forward_terms(gwf, gwf_name: str, tag: str) -> dict:
 class MawCoupling(PackageCoupling):
     """The multi-aquifer well equations of the adjoint.
 
-    One is used for each performance measure while the adjoint is solved
-    backward through the time steps. It keeps what links one time step to the
-    next: where the equation of each well sits, and the storage of each well
-    passed back to the previous step.
+    One of these is made for each performance measure and used while the
+    adjoint is solved backward through the time steps. It keeps what links one
+    time step to the next: where the equation of each well sits, and the
+    storage of each well passed back to the previous step.
     """
 
     def __init__(self, logger=None):
@@ -277,7 +276,7 @@ class MawCoupling(PackageCoupling):
         A flux measure on a multi-aquifer well sums the exchange at the cells
         it names, and that exchange depends on the well head as well as on the
         head in the cell. Where the well is the upstream side, it also sets the
-        conductance, and that part is carried too.
+        conductance, and that part is included too.
 
         Returns
         -------

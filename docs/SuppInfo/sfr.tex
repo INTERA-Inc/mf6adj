@@ -110,7 +110,7 @@ A reach given \texttt{STATUS SIMPLE} has its stage specified, so it has no depth
 
 \section*{Newton-Raphson formulation}
 
-Under the standard formulation \mf{} adds the leakage coefficient $\partial Q_{\mathrm{leak}} / \partial h$ to the coefficient of the head in the flow equations, and the reach equation contains the depth response. Under the Newton-Raphson formulation it adds instead the change in leakage when the head is raised by $10^{-4}$ (L) and the reach depth is solved again with its inflow unchanged, which already contains the depth response,
+Under the standard formulation \mf{} adds the leakage coefficient $\partial Q_{\mathrm{leak}} / \partial h$ to the coefficient of the head in the flow equations, and the reach equation contains the depth response. Under the Newton-Raphson formulation it adds instead the change in leakage when the head is raised by $10^{-4}$ (L) and the reach depth is solved again with its inflow unchanged. That change already contains the depth response,
 
 \begin{equation}
 	\label{eqn:sfr-newton}
@@ -122,7 +122,7 @@ Under the standard formulation \mf{} adds the leakage coefficient $\partial Q_{\
 	\frac{\partial d}{\partial h} = -\frac{\tfrac{1}{2}\, \partial Q_{\mathrm{leak}} / \partial h}{\partial q_{\mathrm{man}} / \partial d + \tfrac{1}{2}\, \partial Q_{\mathrm{leak}} / \partial d},
 \end{equation}
 
-\noindent where $h$ is the head in the cell beneath the reach (L). Equation~\ref{eqn:sfr-ddepth} follows from equation~\ref{eqn:sfr-balance} with $Q_{\mathrm{in}}$ unchanged. The reach equations would count the depth response twice, so the second term of equation~\ref{eqn:sfr-newton} is taken off the coefficient of the head beneath each free reach. What remains matches the standard coefficient to within the accuracy of the one-sided difference and of the depth solution.
+\noindent where $h$ is the head in the cell beneath the reach (L). Equation~\ref{eqn:sfr-ddepth} is obtained by differentiating equation~\ref{eqn:sfr-balance} with $Q_{\mathrm{in}}$ unchanged. The reach equations would count the depth response twice, so the second term of equation~\ref{eqn:sfr-newton} is taken off the coefficient of the head beneath each free reach. What remains matches the standard coefficient to within the accuracy of the one-sided difference and of the depth solution.
 
 \section*{Verification}
 

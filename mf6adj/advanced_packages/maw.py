@@ -74,8 +74,8 @@ def forward_terms(gwf, gwf_name: str, tag: str) -> dict:
     # head twice over. Under the Newton-Raphson formulation the flow equations
     # contain the second part, and a measure of the exchange needs it too.
     # Under the standard formulation MODFLOW uses the conductance of the
-    # previous iteration, so the flow equations do not contain how it follows
-    # the head, and the measure omits it as well.
+    # previous iteration. The flow equations do not contain how it follows the
+    # head, and the measure omits it as well.
     cond = value("SIMCOND")
     # MODFLOW scales the conductance a connection is given by the saturated
     # fraction of the screen, so a sensitivity to the value the user gives
@@ -145,7 +145,7 @@ def forward_terms(gwf, gwf_name: str, tag: str) -> dict:
 class MawCoupling(PackageCoupling):
     """The multi-aquifer well equations of the adjoint.
 
-    One of these is made for each performance measure and used while the
+    One coupling is made for each performance measure and used while the
     adjoint is solved backward through the time steps. It keeps what links one
     time step to the next: where the equation of each well sits, and the
     storage term that links each well to the previous step.
@@ -332,8 +332,9 @@ class MawCoupling(PackageCoupling):
         """Put the right-hand side of the well equations in place.
 
         The well equations are already among the flow equations, so only their
-        right-hand side is formed here: the storage term from the later time
-        step, less the measure's own derivative, as for the aquifer equations.
+        right-hand side is formed here. It is the storage term from the later
+        time step, less the measure's own derivative, as for the aquifer
+        equations.
 
         Returns
         -------
@@ -359,7 +360,7 @@ class MawCoupling(PackageCoupling):
         whose meaning changes with the status of the well.
 
         The rate enters only the well's own equation, so the sensitivity to it
-        is the adjoint state of that equation. Where the head is constant instead,
+        is the adjoint state of that equation. If the head is constant instead,
         MODFLOW has replaced that equation with the head it is given, and the
         sensitivity to that head is the same adjoint state with its sign
         reversed.

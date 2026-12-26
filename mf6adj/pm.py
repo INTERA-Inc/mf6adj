@@ -1536,8 +1536,8 @@ class PerfMeas:
                     "depth, and the flow model did not use the Newton-Raphson "
                     "formulation. The flow equations contain the scaled "
                     "conductances from the forward run but not how the scaling "
-                    "follows the head, so how the heads respond to it is "
-                    "omitted and the sensitivity is approximate."
+                    "follows the head. How the heads respond to the scaling is "
+                    "omitted, so the sensitivity is approximate."
                 )
             welq_sens = lamb * wel_factor
             data["wel6_q"] = welq_sens

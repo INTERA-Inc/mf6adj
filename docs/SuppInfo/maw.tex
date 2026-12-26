@@ -17,11 +17,11 @@ Let $\mathbf{h}$ be the cell heads and $\mathbf{H}$ the heads of the multi-aquif
 	\begin{bmatrix} \mathbf{b} \\ \mathbf{b}_{W} \end{bmatrix},
 \end{equation}
 
-\noindent where $\mathbf{r}$ is the aquifer residual of equation~\ref{eqn:residual}, and $\mathbf{r}_{W}$ is the water balance of the wells. Equation~\ref{eqn:maw-system} has the same form as equation~\ref{eqn:lak-bordered}, but every term of it comes from the flow equations \mf{} forms rather than being added by the adjoint, and all four are transposed with them.
+\noindent where $\mathbf{r}$ is the aquifer residual of equation~\ref{eqn:residual}, and $\mathbf{r}_{W}$ is the water balance of the wells. Equation~\ref{eqn:maw-system} has the same form as equation~\ref{eqn:lak-bordered}. Every term of it, however, comes from the flow equations \mf{} forms rather than being added by the adjoint, and all four are transposed with them.
 
-A well adds a coefficient to the equation of every cell it connects to. Those coefficients are read from the flow equations \mf{} solved, since the connections between cells of the grid do not include the wells.
+A well adds a coefficient to the equation of every cell it connects to. Those coefficients are read from the flow equations \mf{} solved, because the connections between cells of the grid do not include the wells.
 
-A well with a constant head, and one that is inactive, keep their equation. \mf{} replaces the water balance of such a well with the head it is given, so the equation contains no aquifer head, and the adjoint state of that well cannot travel back into the aquifer. No separate accounting is needed for either case.
+A well with a constant head, and one that is inactive, keep their equation. \mf{} replaces the water balance of such a well with the head it is given. The equation then contains no aquifer head, so the adjoint state of that well cannot travel back into the aquifer. No separate accounting is needed for either case.
 
 \section*{Exchange with the aquifer}
 
@@ -99,7 +99,7 @@ In the four-step cases the storage of equation~\ref{eqn:maw-storage} passes the 
 
 A well solves its head against the rate it is given, or has a constant head and solves for nothing. Only one of the two is a term of the model in either case, and an inactive well exchanges nothing, so neither is.
 
-The rate enters only the equation of that well, so the sensitivity of a performance measure to it is the part of the adjoint solution belonging to the well, exactly as the sensitivity to the rate of a single-node well is the adjoint state of the cell that well is in. Where the head is constant instead, \mf{} has replaced that equation with the head it is given, and the sensitivity to that head is the same part of the adjoint solution with its sign reversed. Reporting the two as one quantity would give a well with a constant head a rate sensitivity it does not have, so they are kept apart, and each is zero for a well whose equation does not contain it.
+The rate enters only the equation of that well, so the sensitivity of a performance measure to it is the part of the adjoint solution belonging to the well, exactly as the sensitivity to the rate of a single-node well is the adjoint state of the cell that well is in. If the head is constant instead, \mf{} has replaced that equation with the head it is given. The sensitivity to that head is then the same part of the adjoint solution with its sign reversed. Reporting the two as one quantity would give a well with a constant head a rate sensitivity it does not have. They are kept apart, and each is zero for a well whose equation does not contain it.
 
 The conductance $C_{n,w}$ of a connection enters the equation of the cell and the equation of the well with opposite signs, and where the measure is of the exchange through that connection it also enters the measure directly, so
 
@@ -116,7 +116,7 @@ A well with a constant head, or an inactive well, has no water balance for the c
 
 All three quantities belong to a well or to a connection rather than to a cell, so none of them maps onto the grid the way the sensitivity to a boundary value does. They are written beside the grid-shaped results, under the name of the package, with the well and cell numbers they belong to.
 
-The sensitivities to the rate and to the constant head agree with central differences to four significant figures or better over one time step and four, as does the sensitivity to the conductance on a model whose connection conductances were given rather than computed from the well radius.
+The sensitivities to the rate and to the constant head agree with central differences to four significant figures or better, over one time step and over four. The sensitivity to the conductance agrees as closely on a model whose connection conductances were given rather than computed from the well radius.
 
 \section*{Limitations}
 

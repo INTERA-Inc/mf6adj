@@ -319,7 +319,7 @@ def level_slope(group):
 class LakeCoupling(PackageCoupling):
     """The lake equations added to the adjoint.
 
-    One of these is made for each performance measure and used while the
+    One coupling is made for each performance measure and used while the
     adjoint is solved backward through the time steps. It keeps what links one
     time step to the next: where the equation of each free lake sits, and the
     storage term that links each lake to the previous step.
@@ -388,7 +388,7 @@ class LakeCoupling(PackageCoupling):
         -------
         list
             The lake terms of each lake package. A lake with a constant stage is
-            left out, since its stage is not solved.
+            left out, because its stage is not solved.
         """
         found = []
         for ptype, pnames in gwf_package_dict.items():
@@ -528,7 +528,7 @@ class LakeCoupling(PackageCoupling):
                 # A lake perched above the water table leaks at a rate set by
                 # its bed rather than by the head beneath it, and MODFLOW marks
                 # that by leaving hcof at zero, so the head side drops out.
-                # Where the stage is below the bottom of the connection, MODFLOW
+                # If the stage is below the bottom of the connection, MODFLOW
                 # computes the exchange from that bottom, so the exchange no
                 # longer follows the stage and the stage side drops out. The
                 # conductance follows the stage and the head as well, which

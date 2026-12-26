@@ -148,7 +148,7 @@ class MawCoupling(PackageCoupling):
     One of these is made for each performance measure and used while the
     adjoint is solved backward through the time steps. It keeps what links one
     time step to the next: where the equation of each well sits, and the
-    storage of each well passed back to the previous step.
+    storage term that links each well to the previous step.
     """
 
     def __init__(self, logger=None):
@@ -179,17 +179,17 @@ class MawCoupling(PackageCoupling):
                 f"multi-aquifer well package '{pname}' limits a rate on the "
                 "well head, through a shutoff, a pumping-rate reduction, or a "
                 "flowing well, and the flow model did not use the "
-                "Newton-Raphson formulation, so the flow equations do not "
-                "contain how that limit follows the head and the sensitivity "
-                "is approximate."
+                "Newton-Raphson formulation. The limited rate is taken from the "
+                "forward run, and how the limit follows the head is omitted, "
+                "so the sensitivity is approximate."
             )
 
         if grp["well_imover"][:].max() > 0:
             self._warn(
                 f"multi-aquifer well package '{pname}' exchanges water through "
-                "the mover. That flow follows the state of the package on the "
-                "other side, and the derivative is not formed, so the "
-                "sensitivity is approximate."
+                "the mover. That flow is taken from the forward run, and how it "
+                "follows the state of the package on the other side is "
+                "omitted, so the sensitivity is approximate."
             )
 
     def blocks(
@@ -332,9 +332,8 @@ class MawCoupling(PackageCoupling):
         """Put the right-hand side of the well equations in place.
 
         The well equations are already among the flow equations, so only their
-        right-hand side is formed here: the storage passed back from the later
-        time step, less the measure's own derivative, as for the aquifer
-        equations.
+        right-hand side is formed here: the storage term from the later time
+        step, less the measure's own derivative, as for the aquifer equations.
 
         Returns
         -------
@@ -429,7 +428,7 @@ class MawCoupling(PackageCoupling):
         return result
 
     def split(self, lamb, blocks, dt, nnodes, carry_back=True) -> np.ndarray:
-        """Separate the well part of the solution and pass its storage back.
+        """Separate the well part of the solution and form its storage term.
 
         Parameters
         ----------
@@ -459,7 +458,7 @@ class MawCoupling(PackageCoupling):
                     iwell = key[1]
                     # a steady-state well has no change in storage, and a well
                     # with a constant head, or an inactive one, has no water
-                    # balance and passes nothing back, which MODFLOW marks by
+                    # balance and no storage term, which MODFLOW marks by
                     # clipping the head it stores against
                     if block["iss"][iwell] != 0 or not block["stores"][iwell]:
                         continue

@@ -334,7 +334,7 @@ class SfrCoupling(PackageCoupling):
             (
                 "reach_mover",
                 "reaches exchange water through the mover. The water moved is "
-                "taken from the forward run, so how it would follow the heads "
+                "taken from the forward run, and how it would follow the heads "
                 "is omitted",
             ),
         )

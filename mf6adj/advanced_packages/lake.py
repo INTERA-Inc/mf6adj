@@ -222,8 +222,9 @@ def forward_terms(gwf, gwf_name: str, tag: str) -> dict:
     top = value("TELEV")[:nconn]
     bot = value("BELEV")[:nconn]
     dvds, dsads = surface_slopes(stage, sarea[:nconn], top, bot, idx)
-    # the storage passed back to the previous step is the slope at that step's
-    # stage, which differs once a step crosses a table interval
+    # the storage term that links a step to the previous one uses the slope at
+    # the previous step's stage, which differs once a step crosses a table
+    # interval
     dvds_old, _ = surface_slopes(stage_old, sarea[:nconn], top, bot, idx)
     if int(value("NTABLES")[0]) > 0:
         itab = value("IALAKTAB") - 1
@@ -241,8 +242,8 @@ def forward_terms(gwf, gwf_name: str, tag: str) -> dict:
             )
             dsads[ilak] = table_slope(stage[ilak], tabstage[rows], tabsarea[rows])
 
-    # an embedded connection's conductance follows the wetted area in the
-    # lake table, and the adjoint omits how it does
+    # an embedded connection's conductance is taken from the forward run, and
+    # how it follows the wetted area in the lake table is omitted
     nembedded = np.zeros(nlakes, dtype=int)
     ictype = value("ICTYPE")[:nconn]
     for iconn in range(nconn):
@@ -321,7 +322,7 @@ class LakeCoupling(PackageCoupling):
     One of these is made for each performance measure and used while the
     adjoint is solved backward through the time steps. It keeps what links one
     time step to the next: where the equation of each free lake sits, and the
-    storage of each lake passed back to the previous step.
+    storage term that links each lake to the previous step.
     """
 
     def __init__(self, logger=None):
@@ -360,17 +361,17 @@ class LakeCoupling(PackageCoupling):
         if "lake_nreceivers" in grp and grp["lake_nreceivers"][:].max() > 0:
             self._warn(
                 f"lake package '{pname}' receives water through the mover. "
-                "That inflow follows the state of the package providing it, "
-                "and the derivative is not formed, so the sensitivity is "
-                "approximate."
+                "That inflow is taken from the forward run, and how it follows "
+                "the state of the package providing it is omitted, so the "
+                "sensitivity is approximate."
             )
 
         if "lake_nembedded" in grp and grp["lake_nembedded"][:].max() > 0:
             self._warn(
                 f"lake package '{pname}' has embedded connections. Their "
-                "conductance follows the wetted area in the lake table, and "
-                "the adjoint omits how it does, so the sensitivity is "
-                "approximate."
+                "conductance is taken from the forward run, and how it follows "
+                "the wetted area in the lake table is omitted, so the "
+                "sensitivity is approximate."
             )
 
     def blocks(self, sol_dataset, gwf_package_dict) -> list:
@@ -587,15 +588,15 @@ class LakeCoupling(PackageCoupling):
             format="csr",
         )
 
-        # as for the aquifer equations: the storage passed back from the later
-        # time step, less the measure's own derivative
+        # as for the aquifer equations: the storage term from the later time
+        # step, less the measure's own derivative
         rhs_lake = np.zeros(nlake)
         for key, icol in self.columns.items():
             rhs_lake[icol] = self.carry.get(key, 0.0) - dfds.get(key, 0.0)
         return bordered, np.concatenate((rhs, rhs_lake))
 
     def split(self, lamb, blocks, dt, nnodes, carry_back=True):
-        """Separate the lake part of the solution and pass its storage back.
+        """Separate the lake part of the solution and form its storage term.
 
         Parameters
         ----------

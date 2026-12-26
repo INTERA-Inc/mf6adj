@@ -1517,9 +1517,9 @@ class PerfMeas:
                 self.logger.logger.warning(
                     f"well package '{name}' reduces its rates as its cells "
                     "drain, and the flow model did not use the Newton-Raphson "
-                    "formulation, so the flow equations do not contain how that "
-                    "reduction follows the head and the sensitivity is "
-                    "approximate."
+                    "formulation. The reduced rates are taken from the forward "
+                    "run, and how the reduction follows the head is omitted, so "
+                    "the sensitivity is approximate."
                 )
             # a drain's drainage-depth scaling follows the head in the same way
             for name in gwf_package_dict.get("drn6", []):
@@ -1534,9 +1534,9 @@ class PerfMeas:
                 self.logger.logger.warning(
                     f"drain package '{name}' scales its drains by a drainage "
                     "depth, and the flow model did not use the Newton-Raphson "
-                    "formulation, so the flow equations do not contain how that "
-                    "scaling follows the head and the sensitivity is "
-                    "approximate."
+                    "formulation. The scaled conductances are taken from the "
+                    "forward run, and how the scaling follows the head is "
+                    "omitted, so the sensitivity is approximate."
                 )
             welq_sens = lamb * wel_factor
             data["wel6_q"] = welq_sens

@@ -1517,7 +1517,7 @@ class PerfMeas:
                 self.logger.logger.warning(
                     f"well package '{name}' reduces its rates as its cells "
                     "drain, and the flow model did not use the Newton-Raphson "
-                    "formulation, so the matrix does not carry how that "
+                    "formulation, so the flow equations do not contain how that "
                     "reduction follows the head and the sensitivity is "
                     "approximate."
                 )
@@ -1534,7 +1534,7 @@ class PerfMeas:
                 self.logger.logger.warning(
                     f"drain package '{name}' scales its drains by a drainage "
                     "depth, and the flow model did not use the Newton-Raphson "
-                    "formulation, so the matrix does not carry how that "
+                    "formulation, so the flow equations do not contain how that "
                     "scaling follows the head and the sensitivity is "
                     "approximate."
                 )

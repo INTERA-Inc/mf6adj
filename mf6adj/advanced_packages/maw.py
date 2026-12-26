@@ -1,12 +1,12 @@
 """Multi-aquifer well (MAW) coupling for the adjoint solution.
 
 A multi-aquifer well head is a dependent variable, and MODFLOW solves it with
-the flow equations rather than outside them, so the well's equation is already
-one of the rows of the matrix the adjoint is taken from. Unlike a lake or a
-reach, nothing here has to border the system or rebuild the well's equation.
+the flow equations rather than separately, so the equation of each well is
+already one of the flow equations the adjoint is taken from. Unlike a lake or a
+reach, no equation has to be added for a well or its equation rebuilt.
 
-What is left is the row each well occupies, the derivative of a performance
-measure with respect to the well head, and the storage the well carries from
+What is left is the right-hand side of each well's equation, the derivative of
+a performance measure with respect to the well head, and the storage that links
 one time step to the next.
 """
 
@@ -26,7 +26,7 @@ def forward_terms(gwf, gwf_name: str, tag: str) -> dict:
     Parameters
     ----------
     gwf : modflowapi.ModflowApi
-        MODFLOW 6 groundwater-flow instance.
+        The running MODFLOW 6 groundwater-flow model.
     gwf_name : str
         Name of the groundwater-flow model.
     tag : str
@@ -35,10 +35,11 @@ def forward_terms(gwf, gwf_name: str, tag: str) -> dict:
     Returns
     -------
     dict
-        The solution row of each well, the well each connection belongs to,
-        the conductance of each connection, and the terms of the well's own
-        storage. ``well_is_free`` marks a well whose head is solved, as opposed
-        to one held constant or inactive. ``well_rate_limited`` marks a package
+        Where the equation of each well sits among the flow equations, the
+        well each connection belongs to, the conductance of each connection, and
+        the terms of the well's own storage. ``well_is_free`` marks a well whose
+        head is solved, as opposed to one with a constant head or an inactive
+        one. ``well_rate_limited`` marks a package
         whose rate follows the well head through a shutoff, a pumping-rate
         reduction, or a flowing well.
     """
@@ -46,16 +47,16 @@ def forward_terms(gwf, gwf_name: str, tag: str) -> dict:
     pkg = PackageReader(gwf, gwf_name, tag)
     value, optional = pkg.value, pkg.optional
 
-    # IDXLOCNODE is the one-based row the well's equation occupies in the
-    # solution, which already counts the wells of any package before it
+    # IDXLOCNODE is the one-based position of the well's equation among the
+    # flow equations, which already counts the wells of any package before it
     row = value("IDXLOCNODE") - 1
     nwells = row.shape[0]
     # IMAP is the one-based well each connection belongs to
     well_of_conn = value("IMAP") - 1
 
-    # MODFLOW keeps a well's status in the model ibound, in the entry for the
-    # row its equation occupies: positive for a well whose head is solved, zero
-    # for an inactive one, and negative for one held at a constant head. Only
+    # MODFLOW keeps a well's status in the model ibound, at the position of its
+    # equation: positive for a well whose head is solved, zero for an inactive
+    # one, and negative for one with a constant head. Only
     # the first has a water balance to solve, and the sign separates the other
     # two, which do not have the same terms.
     ibound = gwf.get_value(gwf.get_var_address("IBOUND", gwf_name))
@@ -71,14 +72,15 @@ def forward_terms(gwf, gwf_name: str, tag: str) -> dict:
 
     # A connection's conductance follows the upstream head through the
     # saturated fraction of the screen it covers, so the exchange follows that
-    # head twice over. MODFLOW carries the second part in the matrix under the
-    # Newton-Raphson formulation, and a measure of the exchange needs it too.
-    # Under the standard formulation the conductance is lagged instead, and the
-    # matrix holds it fixed, so the measure holds it fixed as well.
+    # head twice over. Under the Newton-Raphson formulation the flow equations
+    # contain the second part, and a measure of the exchange needs it too.
+    # Under the standard formulation MODFLOW uses the conductance of the
+    # previous iteration, so the flow equations do not contain how it follows
+    # the head, and the measure omits it as well.
     cond = value("SIMCOND")
     # MODFLOW scales the conductance a connection is given by the saturated
     # fraction of the screen, so a sensitivity to the value the user gives
-    # carries that fraction
+    # contains that fraction
     satcond = value("SATCOND")
     sat = np.divide(cond, satcond, out=np.ones_like(cond), where=satcond > 0.0)
     head = value("HEAD")
@@ -142,11 +144,12 @@ def forward_terms(gwf, gwf_name: str, tag: str) -> dict:
 
 
 class MawCoupling(PackageCoupling):
-    """The multi-aquifer well rows of the adjoint system.
+    """The multi-aquifer well equations of the adjoint.
 
-    One instance follows a performance measure through its backward sweep and
-    holds the state that spans time steps: the row each well occupies and the
-    storage each carries back to the previous step.
+    One is used for each performance measure while the adjoint is solved
+    backward through the time steps. It keeps what links one time step to the
+    next: where the equation of each well sits, and the storage of each well
+    passed back to the previous step.
     """
 
     def __init__(self, logger=None):
@@ -177,9 +180,9 @@ class MawCoupling(PackageCoupling):
                 f"multi-aquifer well package '{pname}' limits a rate on the "
                 "well head, through a shutoff, a pumping-rate reduction, or a "
                 "flowing well, and the flow model did not use the "
-                "Newton-Raphson formulation, so the matrix does not carry how "
-                "that limit follows the head and the sensitivity is "
-                "approximate."
+                "Newton-Raphson formulation, so the flow equations do not "
+                "contain how that limit follows the head and the sensitivity "
+                "is approximate."
             )
 
         if grp["well_imover"][:].max() > 0:
@@ -204,12 +207,12 @@ class MawCoupling(PackageCoupling):
         is_newton : bool, optional
             Whether the flow model used the Newton-Raphson formulation.
         fixed_nodes : ndarray, optional
-            Zero-based nodes held at a constant head.
+            Zero-based nodes with a constant head.
 
         Returns
         -------
         list
-            One entry per multi-aquifer well package.
+            The well terms of each multi-aquifer well package.
         """
         found = []
         for ptype, pnames in gwf_package_dict.items():
@@ -253,7 +256,7 @@ class MawCoupling(PackageCoupling):
         return found
 
     def claimed_rows(self, blocks) -> set:
-        """Return the solution rows the wells of these packages occupy."""
+        """Return where the equations of these packages' wells sit."""
         claimed = set()
         for block in blocks:
             claimed.update(int(row) for row in block["row"])
@@ -301,7 +304,7 @@ class MawCoupling(PackageCoupling):
         """Return what a measure adds to the derivative with respect to head.
 
         The exchange follows the head in the cell twice over: through the head
-        difference, which the package hcof already carries, and through the
+        difference, which the package hcof already contains, and through the
         conductance, where the cell is the upstream side. Only the second is
         returned here.
 
@@ -327,17 +330,17 @@ class MawCoupling(PackageCoupling):
         return result
 
     def fill(self, rhs, blocks, dfds) -> np.ndarray:
-        """Put the well rows of the right-hand side in place.
+        """Put the right-hand side of the well equations in place.
 
-        The rows the wells occupy are already in the matrix, so only their
-        right-hand side is formed here: the carry-back from the later time step
-        minus the measure's own derivative, the same convention the aquifer
-        rows use.
+        The well equations are already among the flow equations, so only their
+        right-hand side is formed here: the storage passed back from the later
+        time step, less the measure's own derivative, as for the aquifer
+        equations.
 
         Returns
         -------
         ndarray
-            The right-hand side, with the well rows filled in place.
+            The right-hand side, with that of the well equations in place.
         """
         self.rows = {}
         for block in blocks:
@@ -351,14 +354,14 @@ class MawCoupling(PackageCoupling):
     def sensitivities(self, lamb, head, blocks, entries, kk) -> dict:
         """Return the sensitivity of the measure to the terms of each package.
 
-        A well solves its head against the rate it is given, or holds the head
-        it is given and solves for nothing. Only one of the two is a term of
+        A well solves its head against the rate it is given, or has a constant
+        head and solves for nothing. Only one of the two is a term of
         the model in either case, and an inactive well exchanges nothing, so
         neither is. The two are reported separately rather than as one number
         whose meaning changes with the status of the well.
 
         The rate enters only the well's own equation, so the sensitivity to it
-        is the adjoint state of that equation. Where the head is held instead,
+        is the adjoint state of that equation. Where the head is constant instead,
         MODFLOW has replaced that equation with the head it is given, and the
         sensitivity to that head is the same adjoint state with its sign
         reversed.
@@ -370,8 +373,8 @@ class MawCoupling(PackageCoupling):
         Parameters
         ----------
         lamb : ndarray
-            The solved adjoint state, aquifer rows first, before the well rows
-            are taken off.
+            The solved adjoint state, with the aquifer part first, before the
+            part belonging to the wells is separated.
         head : ndarray
             Simulated head for every node.
         blocks : list
@@ -386,7 +389,7 @@ class MawCoupling(PackageCoupling):
         dict
             Package name mapped to the well numbers, the nodes the connections
             reach, the sensitivity to the rate of each well and to the head of
-            each well that is held at one, and the sensitivity to the
+            each well with a constant head, and the sensitivity to the
             conductance of each connection.
         """
         result = {}
@@ -400,13 +403,13 @@ class MawCoupling(PackageCoupling):
             for iconn in range(block["node"].shape[0]):
                 node = int(block["node"][iconn])
                 iwell = int(block["well_of_conn"][iconn])
-                # the head difference that drives the exchange, which is what
-                # a unit of conductance carries
+                # the head difference that drives the exchange through a unit
+                # of conductance
                 drop = float(block["head"][iwell]) - float(head[node])
-                # a well whose head is held or is inactive has no equation for
-                # the connection to enter, so only the cell it reaches responds
+                # a well with a constant head, or an inactive one, has no water
+                # balance for the connection to enter, so only the cell responds
                 well = state[iwell] if block["free"][iwell] else 0.0
-                # a cell held at a constant head has no equation, and the
+                # a constant-head cell has no equation, and the
                 # flow MODFLOW reports through its connection is zero
                 if block["fixed"][iconn]:
                     aquifer, weight = 0.0, 0.0
@@ -427,18 +430,18 @@ class MawCoupling(PackageCoupling):
         return result
 
     def split(self, lamb, blocks, dt, nnodes, carry_back=True) -> np.ndarray:
-        """Take the well heads off the solution and carry their storage back.
+        """Separate the well part of the solution and pass its storage back.
 
         Parameters
         ----------
         lamb : ndarray
-            The solved adjoint state, aquifer rows first.
+            The solved adjoint state, with the aquifer part first.
         blocks : list
             The well packages of this time step.
         dt : float
             Length of this time step.
         nnodes : int
-            Number of aquifer rows.
+            Number of aquifer cells.
         carry_back : bool
             False for a steady-state step, and for an instantaneous measure,
             where each time step is solved on its own.
@@ -456,9 +459,9 @@ class MawCoupling(PackageCoupling):
                         continue
                     iwell = key[1]
                     # a steady-state well has no change in storage, and a well
-                    # whose head is held or is inactive has no equation to
-                    # carry, which MODFLOW marks by clipping the head it
-                    # stores against
+                    # with a constant head, or an inactive one, has no water
+                    # balance and passes nothing back, which MODFLOW marks by
+                    # clipping the head it stores against
                     if block["iss"][iwell] != 0 or not block["stores"][iwell]:
                         continue
                     # MODFLOW releases the storage of the previous step into

@@ -1,4 +1,4 @@
-A multi-aquifer well head is a dependent variable of the simulation, as a lake stage is, but the Multi-Aquifer Well (MAW) Package differs from the Lake (LAK) Package in where that variable is solved. \mf{} adds one equation per well to the groundwater flow matrix and solves the well head with the cell heads. The flow equations the adjoint is taken from therefore already contain the well, and nothing has to be bordered onto it. This chapter describes what the adjoint supplies instead: the right-hand side of the rows the wells occupy, and the derivative of a measure of the exchange between a well and the aquifer.
+A multi-aquifer well head is a dependent variable of the simulation, as a lake stage is, but the Multi-Aquifer Well (MAW) Package differs from the Lake (LAK) Package in where that variable is solved. \mf{} adds one equation per well to the groundwater flow equations and solves the well head with the cell heads. The flow equations the adjoint is taken from therefore already contain the well, and no equation has to be added for it. This chapter describes what the adjoint supplies instead: the right-hand side of the well equations, and the derivative of a measure of the exchange between a well and the aquifer.
 
 \section*{Well water balance}
 
@@ -17,11 +17,11 @@ Let $\mathbf{h}$ be the cell heads and $\mathbf{H}$ the heads of the multi-aquif
 	\begin{bmatrix} \mathbf{b} \\ \mathbf{b}_{W} \end{bmatrix},
 \end{equation}
 
-\noindent where $\mathbf{r}$ is the aquifer residual of equation~\ref{eqn:residual}, and $\mathbf{r}_{W}$ is the water balance of the wells. Equation~\ref{eqn:maw-system} has the shape of the bordered system of equation~\ref{eqn:lak-bordered}, but every block of it comes from \mf{} rather than from the adjoint. All four are read from the assembled matrix and transposed with it.
+\noindent where $\mathbf{r}$ is the aquifer residual of equation~\ref{eqn:residual}, and $\mathbf{r}_{W}$ is the water balance of the wells. Equation~\ref{eqn:maw-system} has the same form as equation~\ref{eqn:lak-bordered}, but every term of it comes from the flow equations \mf{} forms rather than being added by the adjoint, and all four are transposed with them.
 
-The whole of that matrix is available only where the row pointer and column index used to address it are the ones the solution was assembled with. The connectivity of the groundwater flow grid does not locate the entries of a matrix that a package has added equations to, because a well places a column inside the row of every cell it connects to and the grid connectivity does not count those entries.
+The coefficients that link a well to the cells it connects to are found through the connections of the flow equations \mf{} solved, not through the connections between cells of the grid, which do not include the wells.
 
-A well whose head is held constant, and one that is inactive, keep their row. \mf{} replaces the water balance of such a well with the head it is given, which leaves the row with nothing outside its diagonal, so the adjoint state of that well cannot travel back into the aquifer. No separate accounting is needed for either case.
+A well with a constant head, and one that is inactive, keep their equation. \mf{} replaces the water balance of such a well with the head it is given, so the equation contains no aquifer head, and the adjoint state of that well cannot travel back into the aquifer. No separate accounting is needed for either case.
 
 \section*{Exchange with the aquifer}
 
@@ -61,7 +61,7 @@ A well stores water over its own cross-sectional area, so a transient step adds
 
 \noindent in the water balance of the well, where $A_{w}$ is the area of the well (L$^{2}$), $\Delta t$ is the length of the time step (T), and $k$ indexes the time step. The term links one time step to the next in the way the aquifer storage does, and the well part of the adjoint solution is passed backward the same way. An instantaneous measure, for which the time steps are independent, does not pass it backward (Chapter~\ref{ch:instantaneous}).
 
-\mf{} does not let the water level a well stores against fall below the bottom of the well, so a well whose head has left the screen releases nothing further as that head moves and passes nothing backward. A steady-state step, and a well whose head is held or is inactive, pass nothing backward either.
+\mf{} does not let the water level a well stores against fall below the bottom of the well, so a well whose head has left the screen releases nothing further as that head moves and passes nothing backward. A steady-state step, and a well with a constant head or an inactive well, pass nothing backward either.
 
 \section*{Verification}
 
@@ -97,9 +97,9 @@ In the four-step cases the storage of equation~\ref{eqn:maw-storage} passes the 
 
 \section*{Parameter sensitivities}
 
-A well solves its head against the rate it is given, or is held at the head it is given and solves for nothing. Only one of the two is a term of the model in either case, and an inactive well exchanges nothing, so neither is.
+A well solves its head against the rate it is given, or has a constant head and solves for nothing. Only one of the two is a term of the model in either case, and an inactive well exchanges nothing, so neither is.
 
-The rate enters only the equation of that well, so the sensitivity of a performance measure to it is the part of the adjoint solution belonging to the well, exactly as the sensitivity to the rate of a single-node well is the adjoint state of the cell that well is in. Where the head is held instead, \mf{} has replaced that equation with the head it is given, and the sensitivity to that head is the same part of the adjoint solution with its sign reversed. Reporting the two as one quantity would give a well whose head is held a rate sensitivity it does not have, so they are kept apart, and each is zero for a well whose equation does not contain it.
+The rate enters only the equation of that well, so the sensitivity of a performance measure to it is the part of the adjoint solution belonging to the well, exactly as the sensitivity to the rate of a single-node well is the adjoint state of the cell that well is in. Where the head is constant instead, \mf{} has replaced that equation with the head it is given, and the sensitivity to that head is the same part of the adjoint solution with its sign reversed. Reporting the two as one quantity would give a well with a constant head a rate sensitivity it does not have, so they are kept apart, and each is zero for a well whose equation does not contain it.
 
 The conductance $C_{n,w}$ of a connection enters the equation of the cell and the equation of the well with opposite signs, and where the measure is of the exchange through that connection it also enters the measure directly, so
 
@@ -112,11 +112,11 @@ The conductance $C_{n,w}$ of a connection enters the equation of the cell and th
 
 \noindent where $f$ is the performance measure, $\lambda_{n}$ and $\lambda_{w}$ are the parts of the adjoint solution belonging to the cell and to the well (dimensionless), $w_{n}$ is the weight the measure gives the exchange at that cell (dimensionless), and $f_{s}$ is the saturated fraction of the screen the connection covers (dimensionless). The last of these is there because \mf{} scales the conductance a connection is given by that fraction before it uses it, and the value a sensitivity is reported for is the one given.
 
-A well whose head is held, or which is inactive, has no equation for the connection to enter, so $\lambda_{w}$ drops out of equation~\ref{eqn:maw-cond-sensitivity} and only the cell responds.
+A well with a constant head, or an inactive well, has no water balance for the connection to enter, so $\lambda_{w}$ drops out of equation~\ref{eqn:maw-cond-sensitivity} and only the cell responds.
 
 All three quantities belong to a well or to a connection rather than to a cell, so none of them maps onto the grid the way the sensitivity to a boundary value does. They are written beside the grid-shaped results, under the name of the package, with the well and cell numbers they belong to.
 
-Against a central difference, the rate and the held head agree to four significant figures or better over one time step and four, as does the conductance on a model whose connection conductances were given rather than computed from the well radius.
+Compared to a central difference, the rate and the constant head agree to four significant figures or better over one time step and four, as does the conductance on a model whose connection conductances were given rather than computed from the well radius.
 
 \section*{Limitations}
 

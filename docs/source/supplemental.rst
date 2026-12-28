@@ -5,17 +5,23 @@ Technical detail behind extensions made to mf6adj after the original
 publication. Each chapter is self-contained.
 
 * **Instantaneous performance measures** -- a third measure form alongside the
-  direct and residual forms, which averages a quantity over the times at which
-  it is observed rather than accumulating it, so the result does not depend on
-  the time discretization.
-* **Storage** -- how the storage terms couple one time step to the next in the
-  adjoint, and how the specific-storage and specific-yield contributions are
-  selected to match MODFLOW 6.
-* **Lake Package** -- bordering the adjoint system with the lake water balance,
-  so a sensitivity carries the response of the stage rather than holding it
-  fixed.
+  direct and residual forms, which reports the response of a quantity at one time
+  to a stress applied during the same time step.
+* **Formulation and exactness** -- when a sensitivity is exact and when it is
+  approximate, under the standard and Newton-Raphson formulations.
+* **Storage** -- how storage connects one time step to the next in the adjoint,
+  and how the specific-storage and specific-yield terms are selected to match
+  MODFLOW 6.
+* **Lake Package** -- the lake water balance added to the adjoint, so a
+  sensitivity includes the response of the lake stage.
 * **Streamflow Routing Package** -- the same treatment for reach depths,
-  including the routing between reaches.
+  including the routing of water between reaches and diversions.
+* **Multi-Aquifer Well Package** -- the exchange between a well and the aquifer,
+  and the sensitivities to well rates, heads, and connection conductances.
+* **Horizontal Flow Barrier Package** -- how a barrier changes the sensitivity
+  to hydraulic conductivity, and the sensitivity to the hydraulic characteristic.
+* **Unsaturated Zone Flow Package** -- the derivatives of recharge, discharge to
+  land surface, and evapotranspiration with respect to the head.
 
 The document is written in LaTeX and lives in ``docs/SuppInfo``. Build it
 locally with ``make`` in that directory, which writes ``mf6adjsuppinfo.pdf``.

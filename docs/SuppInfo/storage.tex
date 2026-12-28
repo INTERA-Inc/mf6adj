@@ -1,8 +1,8 @@
-Storage is the only term in the groundwater flow equations that connects one time step to the next, so it is the term through which an adjoint solution propagates backward in time. This chapter describes that coupling and the selection between the specific-storage and specific-yield contributions.
+Storage is the only term of the groundwater flow equations that connects one time step to the next. The adjoint solution moves backward in time through this term. This chapter describes how storage connects the time steps of the adjoint, and how the specific-storage and specific-yield terms are selected.
 
-\section*{Coupling between time steps}
+\section*{Coupling between Time Steps}
 
-The right-hand side at time step $k$ depends on the head at step $k-1$ through the storage terms. Differentiating the adjoint problem with respect to that earlier head gives the term that passes the later adjoint state backward, which is what an instantaneous measure drops (Chapter~\ref{ch:instantaneous}). Writing it per cell,
+The right-hand side of the flow equations at time step $k$ depends on the head at step $k-1$ through storage. Differentiating it with respect to that earlier head gives the term that passes the adjoint state of a later step back to an earlier one. An instantaneous measure omits this term (Chapter~\ref{ch:instantaneous}). For one cell,
 
 \begin{equation}
 	\label{eqn:drhsdh}
@@ -11,28 +11,28 @@ The right-hand side at time step $k$ depends on the head at step $k-1$ through t
 	\frac{\partial Q_{SY}}{\partial h^{k-1}} \right),
 \end{equation}
 
-\noindent where $Q_{SS}$ and $Q_{SY}$ are the volumetric flow rates from specific storage and specific yield (L$^{3}$T$^{-1}$).
+\noindent where $b$ is the constant term of the flow equation of the cell (L$^{3}$T$^{-1}$), $h^{k-1}$ is the head at the end of the previous time step (L), and $Q_{SS}$ and $Q_{SY}$ are the flows from specific storage and specific yield (L$^{3}$T$^{-1}$).
 
-The quantity in equation~\ref{eqn:drhsdh} is formed while the forward model runs and stored with that time step. It is paired with the adjoint state of the \emph{following} step, so the saturation it requires is the one at the step where it is formed, which the following step sees as the previous saturation.
+\adj{} calculates equation~\ref{eqn:drhsdh} while the forward model runs and saves it with that time step. The adjoint solution uses it with the adjoint state of the next time step. The saturation it requires is the saturation at the step where it is saved, which is the previous saturation of the next step.
 
-\section*{Storage contributions}
+\section*{Selection of the Storage Terms}
 
-\mf{} does not apply both contributions at once. The selection is made on the saturation of the cell at the previous time step, and it depends on the options in effect \citep{langevin2017}.
+\mf{} does not apply specific storage and specific yield together. It selects between them by the saturation of the cell at the previous time step, in a way that depends on the options in effect \citep{langevin2017}.
 
-\subsection*{Specific yield}
+\subsection*{Specific Yield}
 
-Specific yield enters the previous-head derivative only through the saturation. For a cell that is neither full nor dry, $S_F^{k-1} = (h^{k-1} - BOT)/\Delta z$ and so $\partial S_F^{k-1} / \partial h^{k-1} = 1/\Delta z$, giving
+Specific yield enters the derivative with respect to the previous head only through the saturation. In a cell that is neither full nor dry, $S_F^{k-1} = (h^{k-1} - BOT)/\Delta z$, so $\partial S_F^{k-1} / \partial h^{k-1} = 1/\Delta z$, and
 
 \begin{equation}
 	\label{eqn:dsy}
 	\frac{\partial Q_{SY}}{\partial h^{k-1}} = \frac{S_y A}{\Delta t^{k}},
 \end{equation}
 
-\noindent where $S_y$ is the specific yield (dimensionless), $A$ is the horizontal area of the cell (L$^{2}$), and $\Delta t^{k}$ is the length of the time step (T). Once the cell is full or dry the saturation stops changing with head, the derivative in equation~\ref{eqn:dsy} vanishes, and specific yield drops out.
+\noindent where $BOT$ is the elevation of the bottom of the cell (L), $\Delta z$ is the cell thickness (L), $S_y$ is the specific yield (dimensionless), $A$ is the horizontal area of the cell (L$^{2}$), and $\Delta t^{k}$ is the length of the time step (T). In a full or dry cell the saturation does not change with head, the derivative in equation~\ref{eqn:dsy} is zero, and specific yield does not contribute.
 
-\subsection*{Specific storage}
+\subsection*{Specific Storage}
 
-The specific-storage contribution depends on which formulation is active. Under the default formulation the previous-head derivative follows the previous saturation,
+The specific-storage term depends on the storage formulation. Under the default formulation the derivative with respect to the previous head is scaled by the previous saturation,
 
 \begin{equation}
 	\label{eqn:dss-default}
@@ -40,7 +40,7 @@ The specific-storage contribution depends on which formulation is active. Under 
 	\frac{SC1}{\Delta t^{k}} S_F^{k-1}, \qquad SC1 = S_s A \Delta z,
 \end{equation}
 
-\noindent where $S_s$ is the specific storage coefficient (L$^{-1}$), $SC1$ is the primary storage coefficient (L$^{2}$), and $\Delta z$ is the cell thickness (L). Under the \texttt{SS\_CONFINED\_ONLY} option, specific storage acts only where the cell is full, and the term is removed rather than scaled:
+\noindent where $S_s$ is the specific storage (L$^{-1}$) and $SC1$ is the primary storage coefficient (L$^{2}$). Under the \texttt{SS\_CONFINED\_ONLY} option of the Storage (STO) Package, specific storage acts only in a full cell. The term is then removed in a partly saturated cell rather than scaled:
 
 \begin{equation}
 	\label{eqn:dss-confined}
@@ -52,13 +52,13 @@ The specific-storage contribution depends on which formulation is active. Under 
 
 A cell that is not convertible is treated as full at all times, and equation~\ref{eqn:dss-default} reduces to $SC1/\Delta t^{k}$.
 
-Equations~\ref{eqn:dsy} through \ref{eqn:dss-confined} are complementary on the same test. Specific storage acts where the cell was full, specific yield where it was not.
+Equations~\ref{eqn:dsy} to \ref{eqn:dss-confined} select by the same test: specific storage acts where the cell was full, and specific yield where it was not.
 
-\section*{Parameter sensitivities}
+\section*{Parameter Sensitivities}
 
-The terms above pass the adjoint solution backward through time. Specific storage and specific yield are also parameters of the flow model in their own right, and a performance measure has a sensitivity to each. They are reported separately, because they describe different water: specific storage the water an aquifer yields by compressing while it stays full, specific yield the water it drains from the pore space as the water table falls. A model calibrated against one is not thereby calibrated against the other.
+Specific storage and specific yield are also parameters of the flow model, and a performance measure has a sensitivity to each. The two are reported separately because they describe different water. Specific storage is the water an aquifer releases by compression while it stays saturated. Specific yield is the water that drains from the pores as the water table falls. A model calibrated to one is not thereby calibrated to the other.
 
-Both follow from the same flows. Differentiating the specific-storage flow of equation~\ref{eqn:drhsdh} with respect to $S_s$ gives
+Both sensitivities are calculated from the storage flows. Differentiating the specific-storage flow with respect to $S_s$ gives
 
 \begin{equation}
 	\label{eqn:dqdss}
@@ -67,11 +67,11 @@ Both follow from the same flows. Differentiating the specific-storage flow of eq
 	\Big[ & S_F^{k-1} h^{k-1} - S_F^{k} h^{k} \\
 	& + BOT \left( S_F^{k} - S_F^{k-1} \right) \\
 	& + \frac{\Delta z}{2} \left( \left(S_F^{k}\right)^{2}
-	- \left(S_F^{k-1}\right)^{2} \right) \Big],
+	- \left(S_F^{k-1}\right)^{2} \right) \Big].
 	\end{split}
 \end{equation}
 
-\noindent and the specific-yield flow, which is the water held between the saturations at the two ends of the step, gives
+\noindent The specific-yield flow is the water drained between the saturations at the start and the end of the time step, and differentiating it gives
 
 \begin{equation}
 	\label{eqn:dqdsy}
@@ -79,30 +79,28 @@ Both follow from the same flows. Differentiating the specific-storage flow of eq
 	\left( S_F^{k-1} - S_F^{k} \right).
 \end{equation}
 
-Both expressions need the saturation at each end of the step. Equation~\ref{eqn:dqdsy} is nothing but the difference between them, so a saturation taken twice from the same end reduces it to zero, and equation~\ref{eqn:dqdss} to the term in the heads alone.
+Both expressions need the saturation at each end of the time step. Equation~\ref{eqn:dqdsy} is the difference between the two saturations. If both are taken from the same end of the step, equation~\ref{eqn:dqdsy} is zero and equation~\ref{eqn:dqdss} reduces to its terms in the heads.
 
-Under \texttt{SS\_CONFINED\_ONLY} the saturation is one at or above the top of the cell and zero below it, and specific storage acts only where the cell is full, so equation~\ref{eqn:dqdss} reduces to
+Under \texttt{SS\_CONFINED\_ONLY} the saturation is one at or above the top of the cell and zero below it, and specific storage acts only in a full cell. Equation~\ref{eqn:dqdss} then reduces to
 
 \begin{equation}
 	\label{eqn:dqdss-confined}
 	\begin{split}
 	\frac{\partial Q_{SS}}{\partial S_s} = \frac{A \Delta z}{\Delta t^{k}}
 	\Big[ & \left. \left( TOP - h^{k} \right) \right|_{S_F^{k} = 1} \\
-	& + \left. \left( h^{k-1} - TOP \right) \right|_{S_F^{k-1} = 1} \Big].
+	& + \left. \left( h^{k-1} - TOP \right) \right|_{S_F^{k-1} = 1} \Big],
 	\end{split}
 \end{equation}
 
-The two halves are taken on the saturation at their own end of the step, so a cell that is full at the start and not at the end carries the first half and not the second.
+\noindent where $TOP$ is the elevation of the top of the cell (L). Each half is evaluated with the saturation at its own end of the time step. A cell that is full at the start of the step and not at the end contains the second half and not the first.
 
 \section*{Verification}
 
-A seven by seven single-layer model was drawn down by a well over four time steps, leaving the cells between about half and four-fifths saturated. The sensitivity of the head at an observation cell to the pumping rate was compared with a finite-difference derivative taken by perturbing that rate.
+A well drew down a single-layer model of 7 by 7 cells over four time steps, leaving the cells between about one-half and four-fifths saturated. The sensitivity of the head at an observation cell to the pumping rate was compared to a finite-difference derivative calculated by changing that rate.
 
 \begin{table}[htb]
 	\centering
-	\caption{Error in the head sensitivity against a finite-difference
-	derivative, before and after the contributions were selected as described
-	in this chapter.}
+	\caption{Error in the head sensitivity compared to a finite-difference derivative, before and after the storage terms were selected as described in this chapter.}
 	\label{tab:sto-verify}
 	\small
 	\begin{tabular}{lrr}
@@ -117,15 +115,15 @@ A seven by seven single-layer model was drawn down by a well over four time step
 	\end{tabular}
 \end{table}
 
-Applying $SC1$ at full cell thickness everywhere gives a partially saturated cell a storage term the forward model does not have, and Table~\ref{tab:sto-verify} shows the resulting error. The residual error after the correction is consistent with the nonlinearity of the finite-difference derivative itself.
+Applying $SC1$ over the full cell thickness everywhere gives a partly saturated cell a storage term the forward model does not have (Table~\ref{tab:sto-verify}). The error that remains after the selection is consistent with the nonlinearity of the finite-difference derivative itself.
 
-The sensitivities to the storage parameters themselves were checked on the same model, against finite-difference derivatives taken by perturbing each parameter in turn.
+The error is largest under \texttt{SS\_CONFINED\_ONLY}, because that option removes the term rather than scaling it, so the term is wrong by its whole size. In a given model the error grows with $S_s \Delta z$ relative to $S_y$. If $S_s \Delta z$ is comparable to or larger than $S_y$, a specific-storage term applied in a partly saturated cell dominates the coupling between time steps.
+
+The sensitivities to the storage parameters were checked on the same model. Each was compared to a finite-difference derivative calculated by changing that parameter alone.
 
 \begin{table}[htb]
 	\centering
-	\caption{Sensitivity to each storage parameter as a fraction of a
-	finite-difference derivative in that parameter, before and after the
-	derivatives were taken over the saturations at both ends of the time step.}
+	\caption{Sensitivity to each storage parameter as a fraction of a finite-difference derivative in that parameter, before and after the derivatives were evaluated with the saturations at both ends of the time step.}
 	\label{tab:sto-parameters}
 	\small
 	\begin{tabular}{lrr}
@@ -140,10 +138,10 @@ The sensitivities to the storage parameters themselves were checked on the same 
 	\end{tabular}
 \end{table}
 
-Equation~\ref{eqn:dqdsy} is the difference between the saturations at the two ends of the step, so taking both from the same end leaves it identically zero and there is no specific-yield sensitivity to report. The saturation the first time step starts from is the one the initial heads imply, and reading it before the flow model has formed it is enough on its own to change the sign of the summed specific-storage sensitivity.
-
-The error is largest under \texttt{SS\_CONFINED\_ONLY} because that option removes the term entirely rather than reducing it, so the difference between applying and not applying it is the whole term. The size of the error in a given model scales with $S_s \Delta z$ relative to $S_y$: where a model sets $S_s$ such that $S_s \Delta z$ is comparable to or larger than $S_y$, an unselected specific-storage term dominates the coupling between time steps.
+With both saturations taken from the same end of the time step, equation~\ref{eqn:dqdsy} is zero, and there is no specific-yield sensitivity to report (Table~\ref{tab:sto-parameters}). The first time step starts from the saturation of the initial heads. Reading that saturation before the flow model has calculated it is enough on its own to reverse the sign of the summed specific-storage sensitivity.
 
 \section*{Limitations}
 
-The \texttt{ORIGINAL\_SPECIFIC\_STORAGE} option, which restores the formulation used before \mf{} version 6.1.3, is not supported. Its previous-head derivative contains a term in the previous head itself in addition to the saturation, and \adj{} reports the option as unsupported rather than approximating it.
+\begin{itemize}
+	\item The \texttt{ORIGINAL\_SPECIFIC\_STORAGE} option of the STO Package, which restores the storage formulation used before \mf{} version 6.1.3, is not supported. Its derivative with respect to the previous head contains a term in the previous head itself as well as the saturation. \adj{} reports the option as unsupported rather than approximating it. Remove the option to calculate sensitivities.
+\end{itemize}

@@ -49,11 +49,12 @@ A well with \texttt{AUTO\_FLOW\_REDUCE} adds a second error. \mf{} reduces its r
 
 \section*{Warnings Reported by \adj{}}
 
-\adj{} reports three conditions, so that none of them is returned as though it were exact. The first is a flow model that has convertible cells and was not run under the Newton-Raphson formulation. The second is a well with a reduced rate, and the third is a drain scaled by a drainage depth. None is reported for a model run under the Newton-Raphson formulation, because the coefficients of the flow equations then contain these derivatives.
+\adj{} reports three conditions of the formulation, so that none of them is returned as though it were exact. The first is a flow model that has convertible cells and was not run under the Newton-Raphson formulation. The second is a well with a reduced rate, and the third is a drain scaled by a drainage depth. None is reported for a model run under the Newton-Raphson formulation, because the coefficients of the flow equations then contain these derivatives.
 
 \section*{Limitations}
 
 \begin{itemize}
 	\item Under the standard formulation the sensitivity omits how the conductance between convertible cells follows the head, and it is approximate. \adj{} does not recover the omitted term from a Newton-Raphson run. The two formulations do not solve the same discrete equations: the Newton-Raphson formulation weights the conductance by the upstream cell, and the converged heads of the two runs differ. Recovering the term would mean differentiating each of the three schemes the standard formulation uses to average conductance between cells, for horizontal, vertical, and vertically staggered connections. Run the flow model under the Newton-Raphson formulation for an exact sensitivity.
 	\item Under the standard formulation the reduced well rates and the drain conductances scaled by a drainage depth are taken from the forward run. How the reduction and the scaling follow the head is omitted from the flow equations, and the sensitivity is approximate. A measure of the exchange with such a drain still contains how the scaling follows the head in its cell. Run the flow model under the Newton-Raphson formulation for an exact sensitivity.
+	\item A flow model that uses the XT3D formulation is not supported. XT3D calculates the flow between two cells from the hydraulic conductivity of a wider set of neighboring cells, not from a conductance between the two cells alone, so the adjoint cannot form its derivative. \adj{} stops with an error. Run the flow model without XT3D to calculate sensitivities.
 \end{itemize}

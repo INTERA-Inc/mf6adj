@@ -71,24 +71,24 @@ A cross section also changes the leakage. The streambed conductance of a reach i
 
 The flow entering a reach is the sum of the flows leaving the reaches upstream of it, divided among downstream reaches by the fractions specified for the network. The stream network identifies the reaches upstream of each reach.
 
-The outflow $Q_{\mathrm{out}}$ of an upstream reach depends on the depth and the leakage of that reach. Differentiating equation~\ref{eqn:sfr-balance} connects the reaches in two ways. The first connects the equation of one reach to the depth of the reach upstream,
+By equation~\ref{eqn:sfr-balance}, the outflow of a reach is its Manning discharge less half of its leakage, $Q_{\mathrm{out}} = q_{\mathrm{man}} - \tfrac{1}{2} Q_{\mathrm{leak}}$. The outflow of an upstream reach depends on the depth of that reach and on the head beneath it. Differentiating equation~\ref{eqn:sfr-balance} connects the reaches in two ways. The first connects the equation of one reach to the depth of the reach upstream,
 
 \begin{equation}
 	\label{eqn:sfr-updepth}
-	\frac{\partial}{\partial d_{u}} \; \tfrac{1}{2} Q_{\mathrm{in}} =
-	\tfrac{1}{2}\, \sigma \, \frac{\partial q_{\mathrm{man},u}}
-	{\partial d_{u}},
+	\frac{\partial Q_{\mathrm{in}}}{\partial d_{u}} =
+	\sigma \left( \frac{\partial q_{\mathrm{man},u}}{\partial d_{u}}
+	- \tfrac{1}{2} \frac{\partial Q_{\mathrm{leak},u}}{\partial d_{u}} \right),
 \end{equation}
 
 \noindent where the subscript $u$ denotes the upstream reach and $\sigma$ is the fraction of its outflow routed to this reach (dimensionless). The second connects the equation of the reach to the aquifer beneath the upstream reach, because the flow leaving the upstream reach contains half of its leakage,
 
 \begin{equation}
 	\label{eqn:sfr-uphead}
-	\frac{\partial}{\partial h_{u}} \; \tfrac{1}{2} Q_{\mathrm{in}} =
-	\tfrac{1}{2}\, \sigma \, \mathrm{HCOF}_{u},
+	\frac{\partial Q_{\mathrm{in}}}{\partial h_{u}} =
+	-\tfrac{1}{2}\, \sigma \, \mathrm{HCOF}_{u},
 \end{equation}
 
-\noindent where $\mathrm{HCOF}_{u}$ is the coefficient of the head in the leakage of the upstream reach (L$^{2}$T$^{-1}$). An error in the sign of equation~\ref{eqn:sfr-uphead} gives sensitivities of a plausible size that are wrong by a modest factor, so the term is compared to finite differences in the tests.
+\noindent where $\mathrm{HCOF}_{u}$ is the coefficient of the head in the leakage of the upstream reach, $\partial Q_{\mathrm{leak},u} / \partial h_{u}$ (L$^{2}$T$^{-1}$). An error in the sign of equation~\ref{eqn:sfr-uphead} gives sensitivities of a plausible size that are wrong by a modest factor, so the term is compared to finite differences in the tests.
 
 \section*{Flow-Limited Reaches}
 

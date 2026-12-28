@@ -18,7 +18,7 @@ A cell that converts between confined and unconfined has a transmissivity that f
 	\left( h_{m} - h_{n} \right).
 \end{equation}
 
-Under the Newton-Raphson formulation \mf{} assembles both terms of equation~\ref{eqn:formulation-jacobian}, because the method requires them. Under the standard formulation it assembles only the first term. It recalculates the conductance from the heads of the previous iteration until the heads stop changing. Both formulations converge to a solution of the same problem. Only the Newton-Raphson formulation, however, leaves coefficients that are the derivative of the flow equations.
+Under the Newton-Raphson formulation \mf{} assembles both terms of equation~\ref{eqn:formulation-jacobian}, because the method requires them. Under the standard formulation it assembles only the first term. It recalculates the conductance from the heads of the previous iteration until the heads stop changing. Both formulations converge to a solution of the same physical problem. Only the Newton-Raphson formulation, however, leaves coefficients that are the derivative of the flow equations.
 
 The adjoint needs that derivative. With the first term alone, the sensitivity omits how the transmissivity responds to the change in head. The error is of the same kind as omitting the response of a lake stage (Chapter~\ref{ch:lake}).
 

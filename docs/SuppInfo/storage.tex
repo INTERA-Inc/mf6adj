@@ -13,11 +13,11 @@ The right-hand side of the flow equations at time step $k$ depends on the head a
 
 \noindent where $b$ is the constant term of the flow equation of the cell (L$^{3}$T$^{-1}$), $h^{k-1}$ is the head at the end of the previous time step (L), and $Q_{SS}$ and $Q_{SY}$ are the flows from specific storage and specific yield (L$^{3}$T$^{-1}$).
 
-\adj{} calculates equation~\ref{eqn:drhsdh} while the forward model runs and saves it with that time step. The adjoint solution uses it with the adjoint state of the next time step. The saturation it requires is the saturation at the step where it is saved, which is the previous saturation of the next step.
+\adj{} calculates equation~\ref{eqn:drhsdh} while the forward model runs and saves it with the time step at which it is calculated. The adjoint solution uses it with the adjoint state of the next time step. The saturation it requires is the saturation at the step where it is saved, which is the previous saturation of the next step.
 
 \section*{Selection of the Storage Terms}
 
-\mf{} does not apply specific storage and specific yield together. It selects between them by the saturation of the cell at the previous time step, in a way that depends on the options in effect \citep{langevin2017}.
+\mf{} scales or removes the specific-storage term according to the saturation of the cell at the previous time step, and applies specific yield only where the cell was partly saturated. How it does so depends on the options in effect \citep{langevin2017}.
 
 \subsection*{Specific Yield}
 
@@ -52,7 +52,7 @@ The specific-storage term depends on the storage formulation. Under the default 
 
 A cell that is not convertible is treated as full at all times, and equation~\ref{eqn:dss-default} reduces to $SC1/\Delta t^{k}$.
 
-Equations~\ref{eqn:dsy} to \ref{eqn:dss-confined} select by the same test: specific storage acts where the cell was full, and specific yield where it was not.
+Under \texttt{SS\_CONFINED\_ONLY}, equations~\ref{eqn:dsy} and \ref{eqn:dss-confined} select by the same test: specific storage acts where the cell was full, and specific yield where it was not. Under the default formulation, specific storage scaled by the saturation and specific yield both act in a partly saturated cell.
 
 \section*{Parameter Sensitivities}
 

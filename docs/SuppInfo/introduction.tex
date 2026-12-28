@@ -1,4 +1,4 @@
-\adj{} calculates how sensitive a performance measure, such as a head or a flow to a stream, is to the inputs of a \mf{} model \citep{langevin2017}. It solves an adjoint problem alongside the simulation, an approach described by \cite{hayek2025}. \mf{} runs unchanged, and \adj{} reads what the adjoint needs from the simulation as it proceeds.
+\adj{} calculates how sensitive a performance measure, such as a head or the flow to a stream, is to the inputs of a \mf{} model \citep{langevin2017}. It solves an adjoint problem alongside the simulation, an approach described by \cite{hayek2025}. \mf{} runs unchanged, and \adj{} reads what the adjoint needs from the simulation as it proceeds.
 
 This document describes what has been added or corrected since \cite{hayek2025}, and assumes the formulation given there. Each chapter can be read on its own.
 
@@ -10,7 +10,7 @@ The chapters cover three topics that apply to every model and five packages that
 	\item Chapter~\ref{ch:instantaneous} describes the instantaneous performance measure, which reports the response of a quantity at one time to a stress applied during the same time step.
 	\item Chapter~\ref{ch:formulation} describes when a sensitivity is exact and when it is approximate, depending on whether the flow model is run under the standard or the Newton-Raphson formulation.
 	\item Chapter~\ref{ch:storage} describes how storage connects one time step to the next, and how the specific-storage and specific-yield terms are selected to match \mf{}.
-	\item Chapters~\ref{ch:lake} and \ref{ch:sfr} describe the Lake and Streamflow Routing Packages. \mf{} solves lake stages and reach depths separately from the groundwater flow equations, so the adjoint adds the equations of each package.
+	\item Chapters~\ref{ch:lake} and \ref{ch:sfr} describe the Lake and Streamflow Routing Packages. \mf{} solves lake stages and reach depths separately from the groundwater flow equations, so the adjoint adds the equations of each package. The two chapters share the notation of Chapter~\ref{ch:lake}.
 	\item Chapter~\ref{ch:maw} describes the Multi-Aquifer Well Package, whose equations \mf{} already solves with the groundwater flow equations.
 	\item Chapters~\ref{ch:hfb} and \ref{ch:uzf} describe the Horizontal Flow Barrier and Unsaturated Zone Flow Packages, which change how the flow between cells or the exchange with the aquifer follows the head.
 \end{itemize}

@@ -106,7 +106,7 @@ A reach given \texttt{STATUS SIMPLE} has a specified stage, so it has no depth t
 	\frac{\partial Q_{\mathrm{out}}}{\partial Q_{\mathrm{in}}} = 1,
 \end{equation}
 
-\noindent where $h$ is the head in the cell beneath the reach (L) and $\mathrm{HCOF}$ is the coefficient of that head in the leakage (L$^{2}$T$^{-1}$). The equation of a free reach downstream contains the first term times $\sigma$, the fraction of the outflow routed to it. Through the second term the routing of equations~\ref{eqn:sfr-updepth} and \ref{eqn:sfr-uphead} continues to the free reaches upstream. A reach with a specified stage that loses all the flow it receives passes on nothing, and is treated as a flow-limited reach.
+\noindent where $h$ is the head in the cell beneath the reach (L) and $\mathrm{HCOF}$ is the coefficient of that head in the leakage (L$^{2}$T$^{-1}$). The equation of a free reach downstream contains the first term, for the head beneath the reach with a specified stage, times $\sigma$, the fraction of the outflow routed to it. Through the second term the routing of equations~\ref{eqn:sfr-updepth} and \ref{eqn:sfr-uphead} continues to the free reaches upstream. A reach with a specified stage that loses all the flow it receives passes on nothing, and is treated as a flow-limited reach.
 
 \section*{Newton-Raphson Formulation}
 
@@ -174,7 +174,7 @@ The diversions of a reach are applied in turn, each taking from the flow the one
 	\label{fig:sfr-capture}
 \end{figure}
 
-A well pumped a single-layer model from a cell away from a series of reaches. The resulting change in the exchange with the reaches was compared to the difference between two forward runs. The adjoint gives a capture of $-2.32472 \times 10^{-1}$ compared to a two-run difference of $-2.32470 \times 10^{-1}$. Figure~\ref{fig:sfr-capture} shows the capture fractions across the model. On a valley model with a longer network, treating the reach depths as constant gave a difference of about 26 percent. Solving the reach equations with the flow equations reduced it to 0.04 percent.
+A single-layer model was pumped by a well in a cell away from a series of reaches. The resulting change in the exchange with the reaches was compared to the difference between two forward runs. The adjoint gives a capture of $-2.32472 \times 10^{-1}$ compared to a two-run difference of $-2.32470 \times 10^{-1}$. Figure~\ref{fig:sfr-capture} shows the capture fractions across the model. On a valley model with a longer network, treating the reach depths as constant gave a difference of about 26 percent. Solving the reach equations with the flow equations reduced it to 0.04 percent.
 
 In one model a lake raised the water table beneath three reaches. Under the standard formulation, the sensitivity of a head to a well rate matched the finite difference to nine significant figures. Under the Newton-Raphson formulation, before the correction of equation~\ref{eqn:sfr-newton}, the sensitivity had the wrong sign: $-9.343 \times 10^{-4}$ compared to $8.235 \times 10^{-4}$. After the correction it agreed to 1 part in 1,000,000. The lake was then removed, and the heads at the edges were raised so that two reaches kept their own depth. The error was 33 percent before the correction and 1 part in 1,000,000 after.
 

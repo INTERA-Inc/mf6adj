@@ -117,7 +117,7 @@ A well drew down a single-layer model of 7 by 7 cells over four time steps, leav
 
 Applying $SC1$ over the full cell thickness everywhere gives a partly saturated cell a storage term the forward model does not have (Table~\ref{tab:sto-verify}). The error that remains after the selection is consistent with the nonlinearity of the finite-difference derivative itself.
 
-The error is largest under \texttt{SS\_CONFINED\_ONLY}, because that option removes the term rather than scaling it, so the term is wrong by its whole size. In a given model the error grows with $S_s \Delta z$ relative to $S_y$. If $S_s \Delta z$ is comparable to or larger than $S_y$, a specific-storage term applied in a partly saturated cell dominates the coupling between time steps.
+The error before the selection is largest under \texttt{SS\_CONFINED\_ONLY}, because that option removes the term rather than scaling it, so the term is wrong by its whole size. In a given model the error grows with $S_s \Delta z$ relative to $S_y$. If $S_s \Delta z$ is comparable to or larger than $S_y$, a specific-storage term applied in a partly saturated cell dominates the coupling between time steps.
 
 The sensitivities to the storage parameters were checked on the same model. Each was compared to a finite-difference derivative calculated by changing that parameter alone.
 
@@ -143,5 +143,5 @@ With both saturations taken from the same end of the time step, equation~\ref{eq
 \section*{Limitations}
 
 \begin{itemize}
-	\item The \texttt{ORIGINAL\_SPECIFIC\_STORAGE} option of the STO Package, which restores the storage formulation used before \mf{} version 6.1.3, is not supported. Its derivative with respect to the previous head contains a term in the previous head itself as well as the saturation. \adj{} reports the option as unsupported rather than approximating it. Remove the option to calculate sensitivities.
+	\item The \texttt{ORIGINAL\_SPECIFIC\_STORAGE} option of the STO Package, which restores the storage formulation used before \mf{} version 6.1.3, is not supported. Its derivative with respect to the previous head contains a term in the previous head itself as well as the saturation. \adj{} reports the option as a warning and uses the current specific-storage formulation, so the storage sensitivities are approximate. Remove the option for an exact sensitivity.
 \end{itemize}

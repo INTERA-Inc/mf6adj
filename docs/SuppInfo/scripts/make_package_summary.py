@@ -34,7 +34,7 @@ def lake_case():
         sim, _ = test_lak._build_model(
             ws, boundary="lak", constant_stage=False, well_rate=rate
         )
-        sim.run_simulation(silent=True)
+        test_lak._run(sim)
         budget = flopy.utils.CellBudgetFile(str(ws / "lk.cbc"))
         records = budget.get_data(text="LAK", kstpkper=(0, 0))
         return float(np.sum(records[0]["q"])), ws

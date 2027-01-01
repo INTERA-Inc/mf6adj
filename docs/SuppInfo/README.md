@@ -1,8 +1,10 @@
 # Supplemental technical information
 
 Technical detail behind extensions made to mf6adj after the original
-publication. One chapter per topic: the instantaneous performance measure,
-storage, the Lake Package, and the Streamflow Routing Package.
+publication. One chapter per topic: the instantaneous performance measure, the
+standard and Newton-Raphson formulations, storage, and the Lake, Streamflow
+Routing, Multi-Aquifer Well, Horizontal Flow Barrier, and Unsaturated Zone Flow
+Packages.
 
 ## Building
 

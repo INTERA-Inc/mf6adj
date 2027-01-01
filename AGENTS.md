@@ -143,8 +143,14 @@ token. Treat these files as security-sensitive:
   derivative and how that is corrected, compares the sensitivities with central finite
   differences in a Verification section, and ends with Limitations where it has any.
   A chapter that covers one of these topics uses the same heading for it: Exchange
-  with the aquifer, Flow equations, Storage, Parameter sensitivities, Verification,
+  with the Aquifer, Flow Equations, Storage, Parameter Sensitivities, Verification,
   and Limitations.
+- Headings are descriptive and in title case, as in the MODFLOW 6 Supplemental
+  Technical Information: "Error When the Lake Water Balance Is Omitted", not
+  "Fixed-stage error".
+- Limitations is a bulleted list, one condition per item. Each item says what is taken
+  from the forward run or not supported, that the sensitivity is approximate where it
+  is, and, where there is one, what the user can do instead.
 - One line per paragraph in the source; define every symbol after its equation, with
   dimensions in parentheses.
 - A number states a bound that is true: round a bound outward, and recompute a table

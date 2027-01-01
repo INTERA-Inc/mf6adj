@@ -1,8 +1,8 @@
-A multi-aquifer well head is a dependent variable of the simulation, as a lake stage is, but the Multi-Aquifer Well (MAW) Package differs from the Lake (LAK) Package in where that variable is solved. \mf{} adds one equation per well to the groundwater flow equations and solves the well head with the cell heads. The flow equations the adjoint is taken from therefore already contain the well, and no equation has to be added for it. This chapter describes what the adjoint supplies instead: the right-hand side of the well equations, and the derivative of a measure of the exchange between a well and the aquifer.
+The head in a multi-aquifer well is a dependent variable of the simulation, as a lake stage is. The Multi-Aquifer Well (MAW) Package differs from the Lake (LAK) Package in where that head is solved. \mf{} adds one equation per well to the groundwater flow equations and solves the well head with the cell heads. The flow equations the adjoint is formed from already contain the well, so no equation has to be added for it. This chapter describes what the adjoint supplies instead: the right-hand side of the well equations, and the derivative of a measure of the exchange between a well and the aquifer.
 
-\section*{Well water balance}
+\section*{Well Water Balance}
 
-Let $\mathbf{h}$ be the cell heads and $\mathbf{H}$ the heads of the multi-aquifer wells. The system \mf{} assembles is
+Let $\mathbf{h}$ be the cell heads and $\mathbf{H}$ the heads of the multi-aquifer wells. The equations \mf{} assembles are
 
 \begin{equation}
 	\label{eqn:maw-system}
@@ -17,13 +17,13 @@ Let $\mathbf{h}$ be the cell heads and $\mathbf{H}$ the heads of the multi-aquif
 	\begin{bmatrix} \mathbf{b} \\ \mathbf{b}_{W} \end{bmatrix},
 \end{equation}
 
-\noindent where $\mathbf{r}$ is the aquifer residual of equation~\ref{eqn:residual}, and $\mathbf{r}_{W}$ is the water balance of the wells. Equation~\ref{eqn:maw-system} has the same form as equation~\ref{eqn:lak-bordered}. Every term of it, however, comes from the flow equations \mf{} forms rather than being added by the adjoint, and all four are transposed with them.
+\noindent where $\mathbf{r}$ is the aquifer residual of equation~\ref{eqn:residual}, $\mathbf{r}_{W}$ is the water balance of the wells, and $\mathbf{b}_{W}$ is the vector of its constant terms (L$^{3}$T$^{-1}$). Equation~\ref{eqn:maw-system} has the same form as equation~\ref{eqn:lak-bordered}. Every term of it, however, comes from the flow equations \mf{} forms, rather than being added by the adjoint, and all four terms are transposed with them.
 
-A well adds a coefficient to the equation of every cell it connects to. Those coefficients are read from the flow equations \mf{} solved, because the connections between cells of the grid do not include the wells.
+A well adds a coefficient to the equation of every cell it connects to. The adjoint reads those coefficients from the flow equations \mf{} solved, because the connections between cells of the grid do not include the wells.
 
-A well with a constant head, and one that is inactive, keep their equation. \mf{} replaces the water balance of such a well with the head it is given. The equation then contains no aquifer head, so the adjoint state of that well cannot travel back into the aquifer. No separate accounting is needed for either case.
+A well with a constant head keeps its equation, and so does an inactive well. \mf{} replaces the water balance of such a well with the head it is given. The equation then contains no aquifer head, so the adjoint state of that well does not pass into the aquifer. Neither case needs separate treatment.
 
-\section*{Exchange with the aquifer}
+\section*{Exchange with the Aquifer}
 
 The exchange between well $w$ and cell $n$ is
 
@@ -32,9 +32,9 @@ The exchange between well $w$ and cell $n$ is
 	Q_{n,w} = C_{n,w}\left(h_{u}\right) \left( H_{w} - h_{n} \right),
 \end{equation}
 
-\noindent where $C_{n,w}$ is the conductance of the connection (L$^{2}$T$^{-1}$), $H_{w}$ is the head in the well (L), $h_{n}$ is the head in the cell (L), and $h_{u}$ is the larger of the two, the head on the upstream side of the connection.
+\noindent where $Q_{n,w}$ is the flow from the well to the cell (L$^{3}$T$^{-1}$), $C_{n,w}$ is the conductance of the connection (L$^{2}$T$^{-1}$), $H_{w}$ is the head in the well (L), $h_{n}$ is the head in the cell (L), and $h_{u}$ is the larger of the two, the head on the upstream side of the connection (L).
 
-The conductance is not a constant. It follows $h_{u}$ through the fraction of the screen that is saturated over the interval the connection covers, so a performance measure of $Q_{n,w}$ has a derivative with respect to each head that has two terms,
+The conductance changes with $h_{u}$ through the saturated fraction of the screen interval the connection covers. A measure of $Q_{n,w}$ has a derivative with respect to each head with two terms,
 
 \begin{equation}
 	\label{eqn:maw-derivative}
@@ -43,37 +43,56 @@ The conductance is not a constant. It follows $h_{u}$ through the fraction of th
 	\left( H_{w} - h_{n} \right), \qquad
 	\frac{\partial Q_{n,w}}{\partial H_{w}} =
 	C_{n,w} + \frac{\partial C_{n,w}}{\partial H_{w}}
-	\left( H_{w} - h_{n} \right),
+	\left( H_{w} - h_{n} \right).
 \end{equation}
 
-\noindent of which only one of the two conductance terms is present at a time, on whichever side is upstream. Equation~\ref{eqn:maw-derivative} is the same pair of terms that equation~\ref{eqn:formulation-jacobian} contains for the flow between two cells, and \mf{} assembles the second of them under the same conditions: under the Newton-Raphson formulation, and in a cell that converts between confined and unconfined. Under the standard formulation the conductance is lagged, calculated from the head of the previous iteration, so the coefficients of the flow equations do not contain its derivative. A measure of the exchange omits it as well, and the sensitivity is a partial derivative in the sense of Chapter~\ref{ch:formulation}.
+\noindent Only one of the two conductance terms is present at a time, on whichever side is upstream.
 
-The first terms of equation~\ref{eqn:maw-derivative} sum to zero over the connections of a well whose rate is specified, because the exchange is then pinned by the rate and only its distribution between layers is free to move. A measure of the exchange at one cell is the difference of two large quantities, and the conductance terms, small beside either, are what is left of it. They cannot be dropped as a refinement.
+Equation~\ref{eqn:maw-derivative} has the same pair of terms as equation~\ref{eqn:formulation-jacobian} for the flow between two cells. \mf{} assembles the second term under the same conditions: under the Newton-Raphson formulation, and in a cell that converts between confined and unconfined. Under the standard formulation the conductance is calculated from the head of the previous iteration, so the coefficients of the flow equations do not contain its derivative. A measure of the exchange omits it as well, and the sensitivity is approximate in the way Chapter~\ref{ch:formulation} describes.
+
+For a well with a specified rate, the first terms of equation~\ref{eqn:maw-derivative} sum to zero over the connections of the well. The rate fixes the total exchange, and only its distribution among layers can change. A measure of the exchange at one cell is then the difference of two large quantities, and the conductance terms are what remains. They are small compared to either quantity, but they are the whole of the result and cannot be omitted.
 
 \section*{Storage}
 
-A well stores water over its own cross-sectional area, so a transient step adds
+A well stores water over its own cross-sectional area, so a transient time step adds
 
 \begin{equation}
 	\label{eqn:maw-storage}
 	A_{w} \frac{H_{w}^{k} - H_{w}^{k-1}}{\Delta t}
 \end{equation}
 
-\noindent in the water balance of the well, where $A_{w}$ is the area of the well (L$^{2}$), $\Delta t$ is the length of the time step (T), and $k$ indexes the time step. The term links one time step to the next in the way the aquifer storage does, and the well part of the adjoint solution is passed backward the same way. An instantaneous measure, for which the time steps are independent, does not pass it backward (Chapter~\ref{ch:instantaneous}).
+\noindent to the water balance of the well, where $A_{w}$ is the cross-sectional area of the well (L$^{2}$), $\Delta t$ is the length of the time step (T), and $k$ indexes the time step. This term connects one time step to the next in the same way as aquifer storage. The adjoint state of the well is passed backward in the same way as that of a cell. An instantaneous measure, whose time steps are independent, does not pass it backward (Chapter~\ref{ch:instantaneous}).
 
-\mf{} does not let the water level a well stores against fall below the bottom of the well, so a well whose head has left the screen releases nothing further as that head moves and passes nothing backward. A steady-state step, and a well with a constant head or an inactive well, pass nothing backward either.
+\mf{} does not let the water level in a well that stores water fall below the bottom of the well. A well whose head is below its bottom releases no more water from storage as that head changes, and passes nothing backward. A steady-state time step passes nothing backward, and neither does a well with a constant head or an inactive well.
+
+\section*{Parameter Sensitivities}
+
+A well either solves for its head with a specified rate, or has a constant head and solves for nothing. Only one of the two inputs is a term of the model in either case. An inactive well exchanges no water, so neither input is a term of the model.
+
+The rate enters only the equation of the well. The sensitivity of a measure to the rate is the adjoint state of the well. In the same way, the sensitivity to the rate of a well in the Well (WEL) Package is the adjoint state of its cell. If the head is constant instead, \mf{} has replaced the equation of the well with that head. The sensitivity to the head is then the adjoint state of the well with its sign reversed. Reporting the two as one quantity would give a well with a constant head a rate sensitivity it does not have. They are reported separately, and each is zero for a well whose equation does not contain it.
+
+The conductance $C_{n,w}$ of a connection enters the equation of the cell and the equation of the well with opposite signs. If the measure is of the exchange through that connection, the conductance also enters the measure directly, so
+
+\begin{equation}
+	\label{eqn:maw-cond-sensitivity}
+	\frac{\mathrm{d} f}{\mathrm{d} C_{n,w}} = f_{s} \left(
+	\lambda_{n} - \lambda_{w} + w_{n} \right)
+	\left( H_{w} - h_{n} \right),
+\end{equation}
+
+\noindent where $f$ is the performance measure, $\lambda_{n}$ and $\lambda_{w}$ are the adjoint states of the cell and of the well, $w_{n}$ is the weight the measure gives the exchange at that cell (dimensionless), and $f_{s}$ is the saturated fraction of the screen interval the connection covers (dimensionless). $f_{s}$ appears because \mf{} scales the input conductance of a connection by that fraction before using it, and the sensitivity is reported for the input conductance.
+
+A well with a constant head, and an inactive well, have no water balance for the connection to enter. $\lambda_{w}$ is then removed from equation~\ref{eqn:maw-cond-sensitivity}, and only the cell responds.
+
+The rate, the constant head, and the conductance belong to a well or to a connection rather than to a cell. None of the three maps onto the grid as the sensitivity to a boundary input does. They are reported beside the gridded results, under the name of the package, with the numbers of the well and the cell they belong to.
 
 \section*{Verification}
 
-A well of radius 0.5 was screened through all three layers of a model 7 cells by 7 cells, withdrawing 300 in volume per unit time, with a second well withdrawing 50 from the upper layer away from it and a general-head boundary along one edge. Lengths and times are in the units of the model. The upper layer was about half saturated at the well, so the conductance of the upper connection was 55 against 525 and 1{,}469 for the two beneath it. The measure was the exchange between the well and the upper cell at the last time step, and its sensitivity to the rate of the second well was compared with a central difference between two forward runs.
+A well of radius 0.5 was screened through all three layers of a model of 7 by 7 cells, withdrawing 300 volume units per time unit. A second well withdrew 50 from the upper layer away from the first well, and a general-head boundary ran along one edge. Lengths and times are in the units of the model. The upper layer was about half saturated at the well. The conductance of the upper connection was 55, compared to 525 and 1,469 for the two connections beneath it. The measure was the exchange between the well and the upper cell at the last time step. Its sensitivity to the rate of the second well was compared to a central difference between two forward runs.
 
 \begin{table}[htb]
 	\centering
-	\caption{Sensitivity of the exchange between a multi-aquifer well and the
-	cell it connects to in the upper layer, with respect to the rate of a second
-	well, against a finite-difference derivative. The last column treats the
-	conductance of the connection as constant, dropping the second terms of
-	equation~\ref{eqn:maw-derivative}.}
+	\caption{Sensitivity of the exchange between a multi-aquifer well and the cell it connects to in the upper layer to the rate of a second well, compared to a finite-difference derivative. The last column treats the conductance of the connection as constant, omitting the second terms of equation~\ref{eqn:maw-derivative}.}
 	\label{tab:maw}
 	\small
 	\begin{tabular}{llrrr}
@@ -85,43 +104,24 @@ A well of radius 0.5 was screened through all three layers of a model 7 cells by
 		\midrule
 		Specified rate & 1 & $1.7310 \times 10^{-3}$ & $1.7310 \times 10^{-3}$ & $6.9688 \times 10^{-3}$ \\
 		Specified rate & 4 & $8.4771 \times 10^{-4}$ & $8.4773 \times 10^{-4}$ & $6.8477 \times 10^{-3}$ \\
-		Specified head & 1 & $-2.2920 \times 10^{-2}$ & $-2.2920 \times 10^{-2}$ & $-2.0247 \times 10^{-2}$ \\
-		Specified head & 4 & $-2.7146 \times 10^{-2}$ & $-2.7146 \times 10^{-2}$ & $-2.4649 \times 10^{-2}$ \\
+		Constant head  & 1 & $-2.2920 \times 10^{-2}$ & $-2.2920 \times 10^{-2}$ & $-2.0247 \times 10^{-2}$ \\
+		Constant head  & 4 & $-2.7146 \times 10^{-2}$ & $-2.7146 \times 10^{-2}$ & $-2.4649 \times 10^{-2}$ \\
 		\bottomrule
 	\end{tabular}
 \end{table}
 
-The adjoint reproduces the finite-difference derivative to four significant figures or better in every case of table~\ref{tab:maw}. Treating the conductance as constant leaves an error of 9 to 12 percent where the head in the well is specified, and one of 300 to 700 percent where its rate is: with the rate specified the measure is what remains after the first terms of equation~\ref{eqn:maw-derivative} have cancelled, and the conductance terms are the whole of it.
+The adjoint reproduces the finite-difference derivative to four significant figures or better in every case of Table~\ref{tab:maw}. Treating the conductance as constant gives an error of 9 to 12 percent for the well with a constant head. For the well with a specified rate the error is 300 to 710 percent. With the rate specified, the measure is what remains after the first terms of equation~\ref{eqn:maw-derivative} cancel, and the conductance terms are the whole of it.
 
-In the four-step cases the storage of equation~\ref{eqn:maw-storage} passes the adjoint solution backward between time steps. Dropping that term leaves an error of 0.54 percent in the specified-rate case and none in the specified-head case, where the well has no water balance to store against.
+In the four-step cases the storage of equation~\ref{eqn:maw-storage} passes the adjoint state backward between time steps. Omitting that term gives an error of 0.54 percent for the well with a specified rate. It gives none for the well with a constant head, which has no water balance and stores nothing.
 
-\section*{Parameter sensitivities}
-
-A well solves its head against the rate it is given, or has a constant head and solves for nothing. Only one of the two is a term of the model in either case, and an inactive well exchanges nothing, so neither is.
-
-The rate enters only the equation of that well, so the sensitivity of a performance measure to it is the part of the adjoint solution belonging to the well, exactly as the sensitivity to the rate of a single-node well is the adjoint state of the cell that well is in. If the head is constant instead, \mf{} has replaced that equation with the head it is given. The sensitivity to that head is then the same part of the adjoint solution with its sign reversed. Reporting the two as one quantity would give a well with a constant head a rate sensitivity it does not have. They are kept apart, and each is zero for a well whose equation does not contain it.
-
-The conductance $C_{n,w}$ of a connection enters the equation of the cell and the equation of the well with opposite signs, and where the measure is of the exchange through that connection it also enters the measure directly, so
-
-\begin{equation}
-	\label{eqn:maw-cond-sensitivity}
-	\frac{\mathrm{d} f}{\mathrm{d} C_{n,w}} = f_{s} \left(
-	\lambda_{n} - \lambda_{w} + w_{n} \right)
-	\left( H_{w} - h_{n} \right),
-\end{equation}
-
-\noindent where $f$ is the performance measure, $\lambda_{n}$ and $\lambda_{w}$ are the parts of the adjoint solution belonging to the cell and to the well (dimensionless), $w_{n}$ is the weight the measure gives the exchange at that cell (dimensionless), and $f_{s}$ is the saturated fraction of the screen the connection covers (dimensionless). The last of these is there because \mf{} scales the conductance a connection is given by that fraction before it uses it, and the value a sensitivity is reported for is the one given.
-
-A well with a constant head, or an inactive well, has no water balance for the connection to enter, so $\lambda_{w}$ drops out of equation~\ref{eqn:maw-cond-sensitivity} and only the cell responds.
-
-All three quantities belong to a well or to a connection rather than to a cell, so none of them maps onto the grid the way the sensitivity to a boundary value does. They are written beside the grid-shaped results, under the name of the package, with the well and cell numbers they belong to.
-
-The sensitivities to the rate and to the constant head agree with central differences to four significant figures or better, over one time step and over four. The sensitivity to the conductance agrees as closely on a model whose connection conductances were given rather than computed from the well radius.
+The sensitivities to the rate and to the constant head agree with central differences to four significant figures or better, over one time step and over four. The sensitivity to the conductance agrees as closely on a model whose connection conductances were given as input rather than calculated from the well radius.
 
 \section*{Limitations}
 
-Water exchanged with a well by the Water Mover (MVR) Package is taken from the forward run, although it follows the state of the package on the other side.
+\adj{} reports each of the first two conditions when a run reaches it.
 
-A well whose rate follows its own head, through a pumping-rate reduction, a shutoff, or a flowing well, has the derivative of that dependence in the coefficients of the flow equations only under the Newton-Raphson formulation. Under the standard formulation the rate is lagged, and the sensitivity is approximate in the way Chapter~\ref{ch:formulation} describes. Both conditions are reported.
-
-\mf{} releases through version 6.7.0 form a screen-saturation derivative for a connection in a cell that does not convert between confined and unconfined, where the conductance does not in fact follow the head. The coefficients of the flow equations are then not the derivative of the equations the well solves, and a measure of the exchange at such a connection is approximate. The condition does not arise in a convertible cell, which is where a partly saturated screen occurs in any case.
+\begin{itemize}
+	\item Water exchanged with a well through the Water Mover (MVR) Package is taken from the forward run. How it follows the state of the package on the other side is omitted, and the sensitivity is approximate.
+	\item The rate of a well can follow its own head, through a pumping-rate reduction, a shutoff, or a flowing well. The coefficients of the flow equations contain the derivative of that dependence only under the Newton-Raphson formulation. Under the standard formulation the rate is taken from the previous iteration, and the sensitivity is approximate in the way Chapter~\ref{ch:formulation} describes. Run the flow model under the Newton-Raphson formulation for an exact sensitivity.
+	\item \mf{} releases through version 6.7.0 calculate a derivative of the screen saturation for a connection to a cell that does not convert between confined and unconfined. In such a cell the conductance does not change with head. The coefficients of the flow equations are then not the derivative of the equations the well solves, and a measure of the exchange at such a connection is approximate. The condition does not arise in a convertible cell, which is the only kind of cell with a partly saturated screen.
+\end{itemize}

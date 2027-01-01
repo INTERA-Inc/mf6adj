@@ -15,6 +15,8 @@ Cases:
                       to the solution matrix.
   - lak_total_deriv : a free lake stage reproduces a finite-difference total
                       derivative.
+  - unconverged     : a time step the flow model does not converge in is
+                      reported; a converged run is not.
   - two_lakes       : each lake gets its own connections and surface area, and
                       both reproduce a finite-difference total derivative.
   - stage_switches  : a lake that is free in one period and constant in another
@@ -377,6 +379,32 @@ def test_lak_total_derivative(function_tmpdir):
         f"adjoint {adjoint:.6e} does not match the finite-difference total "
         f"derivative {finite_difference:.6e}"
     )
+
+
+@pytest.mark.parametrize("outer_maximum", [25, 500])
+def test_unconverged_run_warns(function_tmpdir, caplog, outer_maximum):
+    """A time step the flow model does not converge in is reported.
+
+    The free lake stage needs more than 25 outer iterations, so at that limit
+    the time step ends unconverged and its sensitivities are unreliable.
+    """
+    ws = function_tmpdir / "lak"
+    sim, _ = _build_model(ws, boundary="lak", constant_stage=False)
+    sim.get_package("ims").outer_maximum = outer_maximum
+    sim.write_simulation(silent=True)
+    cells = [(1, i, j) for _, i, j in _lake_cells()]
+    _solve(ws, _write_adj(ws, cells, "lak-1"))
+
+    messages = [r.message for r in caplog.records if "did not converge" in r.message]
+    if outer_maximum == 25:
+        assert any("stress period 1, time step 1" in m for m in messages), (
+            "the unconverged time step was not reported"
+        )
+        assert any("in 1 time step," in m for m in messages), (
+            "the number of unconverged time steps was not reported"
+        )
+    else:
+        assert not messages, f"a converged run was reported: {messages}"
 
 
 def test_flux_measure_weight(function_tmpdir):

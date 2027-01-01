@@ -567,7 +567,8 @@ class Mf6Adj:
         Parameters
         ----------
         verbose : bool, optional
-            Whether to report progress to stdout.
+            Whether to report progress to stdout. A time step the flow model
+            does not converge in is reported as a warning either way.
         force_k_update : bool, optional
             Force MODFLOW 6 to reprocess the ``K`` and ``K33`` arrays. Used only
             during perturbation testing.

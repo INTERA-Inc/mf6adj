@@ -108,7 +108,9 @@ def _build_model(
     # lake gains or loses over the time step
     steady = constant_stage
     flopy.mf6.ModflowTdis(sim, nper=1, perioddata=[(1.0 if steady else 100.0, 1, 1.0)])
-    flopy.mf6.ModflowIms(sim, outer_dvclose=1e-9, inner_dvclose=1e-10)
+    flopy.mf6.ModflowIms(
+        sim, outer_dvclose=1e-9, inner_dvclose=1e-10, outer_maximum=500
+    )
     gwf = flopy.mf6.ModflowGwf(sim, modelname="lk", save_flows=True)
 
     # the lake replaces the top-layer cells it occupies; the GHB variant keeps
@@ -197,6 +199,12 @@ def _build_model(
     return sim, gwf
 
 
+def _run(sim):
+    """Run the forward model and fail if it did not converge."""
+    success, _ = sim.run_simulation(silent=True)
+    assert success, f"the forward run in {sim.sim_path} did not converge"
+
+
 def _write_adj(ws, cells, pm_type, name="pm", weight=1.0):
     """Write a direct performance measure over the given zero-based cells."""
     path = pl.Path(ws) / "test.adj"
@@ -230,7 +238,7 @@ def _solve(ws, adj_file):
 def test_lak_perfmeas(function_tmpdir):
     ws = function_tmpdir / "lak"
     sim, _ = _build_model(ws, boundary="lak")
-    sim.run_simulation(silent=True)
+    _run(sim)
 
     cells = [(1, i, j) for _, i, j in _lake_cells()]
     dfs = _solve(ws, _write_adj(ws, cells, "lak-1", name="lakegw"))
@@ -249,13 +257,13 @@ def test_lak_matches_ghb(function_tmpdir):
     """A lake and a GHB with the same stage and conductance give the same result."""
     ws_lak = function_tmpdir / "lak"
     sim_lak, _ = _build_model(ws_lak, boundary="lak")
-    sim_lak.run_simulation(silent=True)
+    _run(sim_lak)
 
     ws_ghb = function_tmpdir / "ghb"
     sim_ghb, _ = _build_model(
         ws_ghb, boundary="ghb", lake_cond=_lak_conductances(ws_lak)
     )
-    sim_ghb.run_simulation(silent=True)
+    _run(sim_ghb)
 
     # the two models must reach the same heads before the sensitivities can be
     # compared; the lake cells themselves are inactive in the LAK model
@@ -294,7 +302,7 @@ def test_duplicate_boundary_accumulates(function_tmpdir):
         sim, gwf = _build_model(ws, boundary="none")
         flopy.mf6.ModflowGwfghb(gwf, stress_period_data=entries, pname="ghb-dup")
         sim.write_simulation(silent=True)
-        sim.run_simulation(silent=True)
+        _run(sim)
         return _solve(ws, _write_adj(ws, [cell], "ghb-dup", name="pm"))["pm"]
 
     ws_split = function_tmpdir / "split"
@@ -322,7 +330,7 @@ def test_maw_accepted(function_tmpdir):
     """A lake and a multi-aquifer well in one model are both carried."""
     ws = function_tmpdir / "maw"
     sim, _ = _build_model(ws, boundary="lak", maw=True)
-    sim.run_simulation(silent=True)
+    _run(sim)
 
     adj_file = _write_adj(ws, [(1, 4, 4)], "head", name="h")
     adj = mf6adj.Mf6Adj(
@@ -349,7 +357,7 @@ def test_lak_total_derivative(function_tmpdir):
     def exchange(rate):
         ws = function_tmpdir / f"q{abs(rate):.0f}"
         sim, _ = _build_model(ws, boundary="lak", constant_stage=False, well_rate=rate)
-        sim.run_simulation(silent=True)
+        _run(sim)
         budget = flopy.utils.CellBudgetFile(ws / "lk.cbc")
         records = budget.get_data(text="LAK", kstpkper=(0, 0))
         return float(np.sum(records[0]["q"])), ws
@@ -365,7 +373,7 @@ def test_lak_total_derivative(function_tmpdir):
     with h5py.File(ws_base / "adjoint_solution_pm.hd5", "r") as hf:
         adjoint = float(hf["composite"]["wel6_q"][WELL_CELL])
 
-    assert np.isclose(adjoint, finite_difference, rtol=1e-2), (
+    assert np.isclose(adjoint, finite_difference, rtol=1e-6), (
         f"adjoint {adjoint:.6e} does not match the finite-difference total "
         f"derivative {finite_difference:.6e}"
     )
@@ -377,7 +385,7 @@ def test_flux_measure_weight(function_tmpdir):
 
     def solve(ws, weight):
         sim, _ = _build_model(ws, boundary="lak")
-        sim.run_simulation(silent=True)
+        _run(sim)
         return _solve(ws, _write_adj(ws, cells, "lak-1", weight=weight))["pm"]
 
     single = solve(function_tmpdir / "w1", 1.0)
@@ -408,7 +416,7 @@ def test_direct_effect_only_for_measured_package(function_tmpdir):
         spd = [list(record) for record in edge.stress_period_data.get_data(0)]
         edge.stress_period_data = {0: [[tuple(r[0]), r[1] + shift, r[2]] for r in spd]}
         sim.write_simulation(silent=True)
-        sim.run_simulation(silent=True)
+        _run(sim)
         df = _solve(ws, _write_adj(ws, cells, "lak-1"))["pm"]
         return df, _measure_value(ws, "lak-1")
 
@@ -432,7 +440,9 @@ def _build_two_lakes(ws, well_rate):
     cells = {0: [(2, 2), (2, 3)], 1: [(5, 5), (5, 6)]}
     sim = flopy.mf6.MFSimulation(sim_name="lk", sim_ws=str(ws), exe_name=str(mf6_bin))
     flopy.mf6.ModflowTdis(sim, nper=1, perioddata=[(100.0, 1, 1.0)])
-    flopy.mf6.ModflowIms(sim, outer_dvclose=1e-11, inner_dvclose=1e-12)
+    flopy.mf6.ModflowIms(
+        sim, outer_dvclose=1e-11, inner_dvclose=1e-12, outer_maximum=500
+    )
     gwf = flopy.mf6.ModflowGwf(sim, modelname="lk", save_flows=True)
     idomain = np.ones((NLAY, NROW, NCOL), dtype=int)
     for lake in cells.values():
@@ -477,7 +487,7 @@ def _build_two_lakes(ws, well_rate):
     )
     flopy.mf6.ModflowGwfoc(gwf, head_filerecord="lk.hds", saverecord=[("HEAD", "ALL")])
     sim.write_simulation(silent=True)
-    sim.run_simulation(silent=True)
+    _run(sim)
     return sim, cells
 
 
@@ -512,7 +522,7 @@ def test_two_lakes(function_tmpdir):
 
     with h5py.File(ws_base / "adjoint_solution_pm.hd5", "r") as hf:
         adjoint = float(hf["composite"]["wel6_q"][WELL_CELL])
-    assert np.isclose(adjoint, finite_difference, rtol=1e-2), (
+    assert np.isclose(adjoint, finite_difference, rtol=1e-6), (
         f"adjoint {adjoint:.6e} does not match the finite-difference total "
         f"derivative {finite_difference:.6e}"
     )
@@ -525,7 +535,9 @@ def _build_switching(ws, well_rate):
         shutil.rmtree(ws)
     sim = flopy.mf6.MFSimulation(sim_name="lk", sim_ws=str(ws), exe_name=str(mf6_bin))
     flopy.mf6.ModflowTdis(sim, nper=3, perioddata=[(100.0, 1, 1.0)] * 3)
-    flopy.mf6.ModflowIms(sim, outer_dvclose=1e-11, inner_dvclose=1e-12)
+    flopy.mf6.ModflowIms(
+        sim, outer_dvclose=1e-11, inner_dvclose=1e-12, outer_maximum=500
+    )
     gwf = flopy.mf6.ModflowGwf(sim, modelname="lk", save_flows=True)
     idomain = np.ones((NLAY, NROW, NCOL), dtype=int)
     for k, i, j in _lake_cells():
@@ -573,7 +585,7 @@ def _build_switching(ws, well_rate):
     )
     flopy.mf6.ModflowGwfoc(gwf, head_filerecord="lk.hds", saverecord=[("HEAD", "ALL")])
     sim.write_simulation(silent=True)
-    sim.run_simulation(silent=True)
+    _run(sim)
     return ws
 
 
@@ -606,7 +618,7 @@ def test_stage_switches_between_periods(function_tmpdir):
     with h5py.File(ws_base / "adjoint_solution_pm.hd5", "r") as hf:
         adjoint = float(hf["composite"]["wel6_q"][WELL_CELL])
 
-    assert np.isclose(adjoint, finite_difference, rtol=1e-2), (
+    assert np.isclose(adjoint, finite_difference, rtol=1e-6), (
         f"adjoint {adjoint:.6e} does not match the finite-difference total "
         f"derivative {finite_difference:.6e}"
     )
@@ -619,7 +631,9 @@ def _build_multi_period(ws, well_rate, nper=10):
         shutil.rmtree(ws)
     sim = flopy.mf6.MFSimulation(sim_name="lk", sim_ws=str(ws), exe_name=str(mf6_bin))
     flopy.mf6.ModflowTdis(sim, nper=nper, perioddata=[(50.0, 1, 1.0)] * nper)
-    flopy.mf6.ModflowIms(sim, outer_dvclose=1e-11, inner_dvclose=1e-12)
+    flopy.mf6.ModflowIms(
+        sim, outer_dvclose=1e-11, inner_dvclose=1e-12, outer_maximum=500
+    )
     gwf = flopy.mf6.ModflowGwf(sim, modelname="lk", save_flows=True)
     idomain = np.ones((NLAY, NROW, NCOL), dtype=int)
     for k, i, j in _lake_cells():
@@ -664,7 +678,7 @@ def _build_multi_period(ws, well_rate, nper=10):
     )
     flopy.mf6.ModflowGwfoc(gwf, head_filerecord="lk.hds", saverecord=[("HEAD", "ALL")])
     sim.write_simulation(silent=True)
-    sim.run_simulation(silent=True)
+    _run(sim)
     return ws
 
 
@@ -698,7 +712,7 @@ def test_multi_period_carry(function_tmpdir):
     with h5py.File(ws_base / "adjoint_solution_pm.hd5", "r") as hf:
         adjoint = float(hf["composite"]["wel6_q"][WELL_CELL])
 
-    assert np.isclose(adjoint, finite_difference, rtol=1e-2), (
+    assert np.isclose(adjoint, finite_difference, rtol=1e-6), (
         f"adjoint {adjoint:.6e} does not match the finite-difference total "
         f"derivative {finite_difference:.6e}"
     )
@@ -923,7 +937,7 @@ def test_instantaneous_measure_with_lake(function_tmpdir):
 
     def solve(ws, form):
         sim, _ = _build_model(ws, boundary="lak", constant_stage=False)
-        sim.run_simulation(silent=True)
+        _run(sim)
         return _solve(ws, _write_adj_form(ws, cells, "lak-1", form, [1]))["pm"]
 
     direct = solve(function_tmpdir / "direct", "direct")
@@ -1255,7 +1269,7 @@ def test_disv_lake_matches_structured(function_tmpdir):
 
     ws_struct = function_tmpdir / "structured"
     sim, _ = _build_model(ws_struct, boundary="lak", constant_stage=False)
-    sim.run_simulation(silent=True)
+    _run(sim)
     cells = [(1, i, j) for _, i, j in _lake_cells()]
     _solve(ws_struct, _write_adj(ws_struct, cells, "lak-1", name="pm"))
     with h5py.File(ws_struct / "adjoint_solution_pm.hd5", "r") as hf:

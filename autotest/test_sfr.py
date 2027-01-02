@@ -19,6 +19,9 @@ Cases:
                        together, under either formulation.
   - free_reaches     : reaches with their own depth, with and without a lake,
                        under either formulation.
+  - perched_reaches  : free reaches above the water table, whose leakage
+                       follows their depth but not the head beneath them,
+                       beside reaches connected to it.
   - option_warned    : reach storage and the mover, which the adjoint takes
                        from the forward run, are reported once where used.
   - mover_warned     : reaches that exchange water through the mover are
@@ -42,7 +45,8 @@ Cases:
   - xs_negative_p    : a section whose wetted perimeter has gone negative, as
                        MODFLOW lets it, still carries a leakage derivative.
   - sfr_cross_section: a stream whose reaches carry a cross section, whose
-                       conductance follows the depth as well as the stage.
+                       conductance follows the depth as well as the stage,
+                       connected to the aquifer and with half of it perched.
   - diversion_rule   : the derivative of each diversion rule is recovered from
                        the flows, in both regimes of the piecewise ones.
   - diversion_unknown: flows that leave two rules diverting the same amount
@@ -640,6 +644,8 @@ def _build_free_reaches(
     simple=None,
     storage=False,
     mover=False,
+    inflow=500.0,
+    bedk=0.5,
 ):
     """Build a stream whose middle reaches have their own depth.
 
@@ -648,6 +654,8 @@ def _build_free_reaches(
     ``simple`` gives the reaches whose stage is specified, and the stage.
     ``storage`` routes the flow as a kinematic wave, and ``mover`` sends half
     the outflow of the second reach to the third through the mover.
+    ``inflow`` is the flow entering the first reach, and ``bedk`` the
+    hydraulic conductivity of the streambed.
     """
     ws = pl.Path(ws)
     if ws.exists():
@@ -701,7 +709,7 @@ def _build_free_reaches(
     for n in range(nreach):
         nconn = 1 if n in (0, nreach - 1) else 2
         packagedata.append(
-            [n, (0, 1, 3 + n), DELRC, 5.0, 1.0e-3, 3.0, 0.5, 0.5, 0.03, nconn, 1.0, 0]
+            [n, (0, 1, 3 + n), DELRC, 5.0, 1.0e-3, 3.0, 0.5, bedk, 0.03, nconn, 1.0, 0]
         )
         conn = [n]
         if n > 0:
@@ -715,7 +723,7 @@ def _build_free_reaches(
         packagedata=packagedata,
         connectiondata=connectiondata,
         perioddata={
-            0: [[0, "inflow", 500.0]]
+            0: [[0, "inflow", inflow]]
             + [
                 row
                 for n, stage in (simple or {}).items()
@@ -913,6 +921,28 @@ def test_simple_reach(tmp_path, reach, stage, newton):
     rtol = 1e-4 if newton else 1e-6
     for name, a, fd in zip(("head", "exchange"), adjoint, finite_difference):
         assert np.isclose(a, fd, rtol=rtol), (
+            f"{name}: adjoint {a:.6e}, finite difference {fd:.6e}"
+        )
+
+
+@pytest.mark.parametrize("newton", [False, True])
+@pytest.mark.parametrize("edge_head, nperched", [(3.0, 1), (2.0, 2)])
+def test_perched_reaches(tmp_path, newton, edge_head, nperched):
+    """Free reaches above the water table beside reaches connected to it.
+
+    A perched reach leaks at a rate set by its stage over the streambed bottom,
+    so its leakage follows its depth but not the head beneath it.
+    """
+    adjoint, finite_difference, free = _simple_reach_sensitivity(
+        tmp_path, newton=newton, lake=False, edge_head=edge_head, bedk=0.01
+    )
+    assert free.all(), f"not every reach has a depth of its own: {free}"
+    head = flopy.utils.HeadFile(tmp_path / "base" / "fr.hds").get_data()[0, 1, 3:8]
+    # the streambed bottom is its top (3.0) less its thickness (0.5)
+    perched = int(np.sum(head < 2.5))
+    assert perched == nperched, f"{perched} reaches are perched, not {nperched}"
+    for name, a, fd in zip(("head", "exchange"), adjoint, finite_difference):
+        assert np.isclose(a, fd, rtol=1e-6), (
             f"{name}: adjoint {a:.6e}, finite difference {fd:.6e}"
         )
 
@@ -1152,9 +1182,16 @@ def test_xs_derivative(depth):
     )
 
 
-def test_sfr_cross_section(tmp_path):
-    """A reach with a cross section carries the rating and the conductance."""
-    adjoint, finite_difference = _compare(tmp_path, cross_section=True)
+@pytest.mark.parametrize(
+    "streambed", [{}, {"rhk": 0.5, "bthick": 0.5}], ids=["connected", "perched"]
+)
+def test_sfr_cross_section(tmp_path, streambed):
+    """A reach with a cross section carries the rating and the conductance.
+
+    With the less permeable streambed, half of the reaches are perched, and
+    their conductance still follows the wetted perimeter.
+    """
+    adjoint, finite_difference = _compare(tmp_path, cross_section=True, **streambed)
     # the conductance follows the wetted perimeter, so both it and the rating
     # move with the depth
     assert abs(adjoint - finite_difference) < 1.0e-3 * abs(finite_difference), (

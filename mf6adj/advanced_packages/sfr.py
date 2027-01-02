@@ -55,9 +55,10 @@ def leakage_ratio(perimeter, dperimeter, cond, gwflow):
 
     Only the term in parentheses is returned. It is multiplied later by the
     conductance MODFLOW reports, so a reach on an inactive cell, whose
-    conductance is zero, has no leakage response. The head
-    difference is taken from the leakage, which MODFLOW reports positive where a
-    reach loses water, so a perched reach needs no separate treatment.
+    conductance is zero, has no leakage response. The head difference is taken
+    from the leakage, which MODFLOW reports positive where a reach loses water.
+    For a perched reach it is the stage less the streambed bottom, which is
+    what MODFLOW uses in place of the head beneath the reach.
     """
     # a division by zero is avoided, but a negative wetted perimeter is kept:
     # MODFLOW still gives such a section a conductance, and the leakage
@@ -91,8 +92,10 @@ def forward_terms(gwf, gwf_name: str, tag: str) -> dict:
         the conductance, and the reach network. ``reach_is_free`` marks a reach
         whose depth is solved, as opposed to one that is dry or has a specified
         stage, and ``reach_is_simple`` a reach with a specified stage that
-        passes on what reaches it. ``reach_storage`` and ``reach_mover`` record
-        whether the STORAGE option and the mover are used.
+        passes on what reaches it. ``reach_leak_cond`` is the conductance the
+        leakage derivative is multiplied by, which for a perched reach is that
+        of the streambed. ``reach_storage`` and ``reach_mover`` record whether
+        the STORAGE option and the mover are used.
     """
 
     pkg = PackageReader(gwf, gwf_name, tag, "MANNING")
@@ -178,6 +181,14 @@ def forward_terms(gwf, gwf_name: str, tag: str) -> dict:
     # that follows the head beneath it
     is_simple = ((status < 0) & (flow_limited == 0)).astype(int)
 
+    # A reach above the water table leaks at a rate set by its stage over the
+    # streambed bottom, which MODFLOW marks by leaving hcof at zero while the
+    # reach still leaks. The conductance MODFLOW reports is then zero, but the
+    # leakage still follows the depth, so the conductance of the streambed is
+    # used for that reach instead.
+    perched = ((is_free == 1) & (hcof == 0.0) & (gwflow != 0.0)).astype(int)
+    leak_cond = np.where(perched == 1, cond, -hcof)
+
     # the reach network: idir is positive for a connection to an upstream reach
     ia = value("IA") - 1
     ja = value("JA") - 1
@@ -255,6 +266,7 @@ def forward_terms(gwf, gwf_name: str, tag: str) -> dict:
         "reach_is_free": is_free,
         "reach_is_simple": is_simple,
         "reach_ja": ja,
+        "reach_leak_cond": leak_cond,
         "reach_ndiv": ndiv,
         "reach_storage": storage,
         "reach_mover": mover,
@@ -383,6 +395,13 @@ class SfrCoupling(PackageCoupling):
 
                 self._warn_once(pname, grp)
 
+                # a perched reach reports no conductance, so the one its leakage
+                # follows the depth through is recorded beside it
+                if "reach_leak_cond" in grp:
+                    leak_cond = grp["reach_leak_cond"][:]
+                else:
+                    leak_cond = grp["bound"][:, 1]
+
                 found.append(
                     {
                         "name": pname,
@@ -390,7 +409,7 @@ class SfrCoupling(PackageCoupling):
                         "cond": grp["bound"][:, 1],
                         "hcof": grp["hcof"][:],
                         "ddischarge": grp["reach_ddischarge"][:],
-                        "dleak": grp["bound"][:, 1] * grp["reach_dleak_ratio"][:],
+                        "dleak": leak_cond * grp["reach_dleak_ratio"][:],
                         "flow_limited": grp["reach_flow_limited"][:] == 1,
                         "fraction": grp["reach_fraction"][:],
                         "free": free,

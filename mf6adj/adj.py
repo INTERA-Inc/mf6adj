@@ -567,7 +567,8 @@ class Mf6Adj:
         Parameters
         ----------
         verbose : bool, optional
-            Whether to report progress to stdout.
+            Whether to report progress to stdout. A time step the flow model
+            does not converge in is reported as a warning either way.
         force_k_update : bool, optional
             Force MODFLOW 6 to reprocess the ``K`` and ``K33`` arrays. Used only
             during perturbation testing.
@@ -755,12 +756,17 @@ class Mf6Adj:
                     kiter += 1
 
                 if not convg:
-                    td = (datetime.now() - sol_start).total_seconds() / 60.0
-                    if verbose:
-                        self.logger.logger.info(
-                            f"Flow stress period,time step {stress_period},{time_step} "
-                            + f"did not converge, {kiter} iters, took {td:10.5G} mins"
-                        )
+                    # the heads of this time step are not a solution of the
+                    # flow equations, and the adjoint is formed from them
+                    self.logger.logger.warning(
+                        f"the flow model did not converge in stress period "
+                        f"{stress_period}, time step {time_step}, after "
+                        f"{kiter} outer iterations. The heads and flows of this "
+                        "time step do not balance, and the sensitivities "
+                        "calculated from them are unreliable. Raise "
+                        "OUTER_MAXIMUM or revise the solver settings until the "
+                        "flow model converges."
+                    )
                     num_fails += 1
                 try:
                     self._gwf.finalize_solve(1)
@@ -1098,10 +1104,12 @@ class Mf6Adj:
                 self.logger.logger.info(
                     f"Flow solution finished and took {td:10.5G} minutes"
                 )
-                if num_fails > 0:
-                    self.logger.logger.info(
-                        f"Flow solution failed to converge {num_fails} times"
-                    )
+            if num_fails > 0:
+                steps = "time step" if num_fails == 1 else "time steps"
+                self.logger.logger.warning(
+                    f"the flow model did not converge in {num_fails} {steps}, "
+                    "and the sensitivities are unreliable."
+                )
 
             _write_group_to_hdf(
                 fhd,

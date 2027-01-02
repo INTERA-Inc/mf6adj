@@ -45,7 +45,8 @@ Cases:
   - xs_negative_p    : a section whose wetted perimeter has gone negative, as
                        MODFLOW lets it, still carries a leakage derivative.
   - sfr_cross_section: a stream whose reaches carry a cross section, whose
-                       conductance follows the depth as well as the stage.
+                       conductance follows the depth as well as the stage,
+                       connected to the aquifer and with half of it perched.
   - diversion_rule   : the derivative of each diversion rule is recovered from
                        the flows, in both regimes of the piecewise ones.
   - diversion_unknown: flows that leave two rules diverting the same amount
@@ -1181,9 +1182,16 @@ def test_xs_derivative(depth):
     )
 
 
-def test_sfr_cross_section(tmp_path):
-    """A reach with a cross section carries the rating and the conductance."""
-    adjoint, finite_difference = _compare(tmp_path, cross_section=True)
+@pytest.mark.parametrize(
+    "streambed", [{}, {"rhk": 0.5, "bthick": 0.5}], ids=["connected", "perched"]
+)
+def test_sfr_cross_section(tmp_path, streambed):
+    """A reach with a cross section carries the rating and the conductance.
+
+    With the less permeable streambed, half of the reaches are perched, and
+    their conductance still follows the wetted perimeter.
+    """
+    adjoint, finite_difference = _compare(tmp_path, cross_section=True, **streambed)
     # the conductance follows the wetted perimeter, so both it and the rating
     # move with the depth
     assert abs(adjoint - finite_difference) < 1.0e-3 * abs(finite_difference), (
